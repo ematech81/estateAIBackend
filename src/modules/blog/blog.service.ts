@@ -1,6 +1,7 @@
 import { isValidObjectId } from 'mongoose';
 import { BlogPost, IBlogPost } from '../../models/BlogPost';
 import { ApiError } from '../../utils/ApiError';
+import { stripCitations } from '../../utils/stripCitations';
 import { CreateBlogPostInput, ListBlogPostsInput, UpdateBlogPostInput } from './blog.validation';
 
 function slugify(value: string): string {
@@ -29,10 +30,21 @@ async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
 function toPublicPost(post: IBlogPost) {
   const { author: _author, ...rest } = post.toObject();
   void _author;
-  return rest;
+  // Also cleans posts saved before citations were stripped on write.
+  return { ...rest, ...cleanText(rest) };
 }
 
-export async function createBlogPost(authorId: string, input: CreateBlogPostInput) {
+function cleanText<T extends { title?: string; excerpt?: string; bodyMarkdown?: string }>(post: T): T {
+  const cleaned = { ...post };
+  for (const key of ['title', 'excerpt', 'bodyMarkdown'] as const) {
+    const value = cleaned[key];
+    if (typeof value === 'string') cleaned[key] = stripCitations(value) as T[typeof key];
+  }
+  return cleaned;
+}
+
+export async function createBlogPost(authorId: string, rawInput: CreateBlogPostInput) {
+  const input = cleanText(rawInput);
   const slug = await uniqueSlug(input.slug ? slugify(input.slug) : slugify(input.title));
   const publishedAt = input.status === 'published' ? new Date() : undefined;
   return BlogPost.create({ ...input, slug, author: authorId, publishedAt });
@@ -52,7 +64,7 @@ export async function updateBlogPost(id: string, input: UpdateBlogPostInput) {
   }
   const { slug: _slug, ...rest } = input;
   void _slug;
-  Object.assign(post, rest);
+  Object.assign(post, cleanText(rest));
 
   if (input.status === 'published' && !post.publishedAt) {
     post.publishedAt = new Date();
