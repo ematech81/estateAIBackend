@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware';
 import {
+  forgotPasswordLimits,
+  loginLimits,
+  registerLimit,
+  resendVerificationLimit,
+  resetPasswordLimit,
+} from '../../middleware/rateLimit';
+import {
   forgotPassword,
   login,
   register,
@@ -11,9 +18,9 @@ import {
 
 export const authRouter = Router();
 
-authRouter.post('/register', register);
-authRouter.post('/login', login);
-authRouter.post('/forgot-password', forgotPassword);
-authRouter.post('/reset-password', resetPasswordHandler);
+authRouter.post('/register', registerLimit, register);
+authRouter.post('/login', loginLimits, login);
+authRouter.post('/forgot-password', forgotPasswordLimits, forgotPassword);
+authRouter.post('/reset-password', resetPasswordLimit, resetPasswordHandler);
 authRouter.post('/verify-email', requireAuth, verifyEmailHandler);
-authRouter.post('/resend-verification', requireAuth, resendVerification);
+authRouter.post('/resend-verification', requireAuth, resendVerificationLimit, resendVerification);

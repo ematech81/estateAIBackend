@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware';
+import { changePasswordLimit } from '../../middleware/rateLimit';
 import { deleteMe, getAgent, listAgents, me, updateMe, updatePassword } from './user.controller';
 
 export const userRouter = Router();
@@ -11,5 +12,5 @@ userRouter.get('/agents/:id', getAgent);
 // Authenticated.
 userRouter.get('/me', requireAuth, me);
 userRouter.patch('/me', requireAuth, updateMe);
-userRouter.patch('/me/password', requireAuth, updatePassword);
+userRouter.patch('/me/password', requireAuth, changePasswordLimit, updatePassword);
 userRouter.delete('/me', requireAuth, deleteMe);

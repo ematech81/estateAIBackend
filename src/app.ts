@@ -45,6 +45,10 @@ const corsOrigin: cors.CorsOptions['origin'] =
 export function createApp(): Express {
   const app = express();
 
+  // Railway puts one proxy in front of the app; without this every visitor
+  // would appear to have the proxy's address and share one rate limit.
+  if (env.NODE_ENV === 'production') app.set('trust proxy', 1);
+
   app.use(helmet());
   app.use(cors({ origin: corsOrigin }));
   app.use(express.json());
