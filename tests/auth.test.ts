@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
@@ -376,5 +377,20 @@ describe('email verification (OTP)', () => {
       expect(res.body.alreadyVerified).toBe(true);
       expect(mockedSendEmailVerificationEmail).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('Remember me', () => {
+  it('issues a 30-day token only when asked', async () => {
+    const app = createApp();
+    const account = { email: 'remember@example.com', password: 'supersecret123' };
+    await request(app).post('/api/auth/register').send({ ...account, name: 'Ada Obi', role: 'agent' });
+    const lifetime = async (rememberMe: boolean) => {
+      const res = await request(app).post('/api/auth/login').send({ ...account, rememberMe });
+      const { iat, exp } = jwt.decode(res.body.token) as { iat: number; exp: number };
+      return exp - iat;
+    };
+    expect(await lifetime(true)).toBe(30 * 24 * 60 * 60);
+    expect(await lifetime(false)).toBe(60 * 60); // JWT_EXPIRES_IN in tests
   });
 });

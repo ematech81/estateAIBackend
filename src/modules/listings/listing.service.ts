@@ -1,15 +1,21 @@
+import { isDeepStrictEqual } from 'util';
 import { Types, isValidObjectId } from 'mongoose';
 import { Property } from '../../models/Property';
 import { User } from '../../models/User';
+import { DeletedListing } from '../../models/DeletedListing';
+import { Lead } from '../../models/Lead';
+import { PropertyEvent } from '../../models/PropertyEvent';
 import { ApiError } from '../../utils/ApiError';
 import { PLANS, PlanTier } from '../../config/plans';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
-import { notifyNewListingIfPremium } from '../payments/payment.service';
-import { AvailabilityInput, CreateListingInput, SearchListingsInput, UpdateListingInput } from './listing.validation';
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+import { buildSearchFilter } from './listing.filter';
+import {
+  AvailabilityInput,
+  CreateListingInput,
+  MAX_PHOTOS,
+  SearchListingsInput,
+  UpdateListingInput,
+} from './listing.validation';
 
 type PopulatedCreator = { verificationStatus?: string; planTier?: PlanTier; planExpiresAt?: Date; suspended?: boolean };
 
@@ -50,10 +56,11 @@ export async function createListing(userId: string, input: CreateListingInput) {
     const startOfMonth = new Date();
     startOfMonth.setDate(1);
     startOfMonth.setHours(0, 0, 0, 0);
-    const countThisMonth = await Property.countDocuments({
-      createdBy: userId,
-      createdAt: { $gte: startOfMonth },
-    });
+    const [existing, deleted] = await Promise.all([
+      Property.countDocuments({ createdBy: userId, createdAt: { $gte: startOfMonth } }),
+      DeletedListing.countDocuments({ userId, listingCreatedAt: { $gte: startOfMonth } }),
+    ]);
+    const countThisMonth = existing + deleted;
     if (countThisMonth >= quota) {
       throw ApiError.forbidden(
         `You've reached your ${PLANS[effectiveTier].name} plan's limit of ${quota} listing${quota === 1 ? '' : 's'} this month. Upgrade to list more.`,
@@ -65,17 +72,11 @@ export async function createListing(userId: string, input: CreateListingInput) {
     ...input,
     source: 'internal',
     createdBy: new Types.ObjectId(userId),
-    // No moderation queue exists yet — publish straight to 'active' rather
-    // than sitting in a misleading "pending_review" that nothing ever
-    // reviews. Revert to 'pending_review' once the admin approval flow
-    // (Section 10) is built, so it means something again.
-    status: 'active',
-  });
-
-  // Fire-and-forget — a Premium agent's new listing triggers an opt-in
-  // email to other users. Never blocks or fails listing creation itself.
-  notifyNewListingIfPremium(listing, userId).catch((err) => {
-    console.error('New-listing notification failed:', err);
+    // Nothing is public until an admin approves it (admin.service reviewListing,
+    // which also sends the new-listing emails).
+    status: 'pending_review',
+    needsReview: true,
+    submittedAt: new Date(),
   });
 
   return listing;
@@ -86,13 +87,12 @@ export async function getMyListings(userId: string) {
 }
 
 // Public search. Intentionally basic — plain text/city matching, not the AI
-// relevance-ranking "matching engine" from Section 9 (not built yet). No
-// moderation/approval pipeline exists yet either, so both `pending_review`
-// and `active` are treated as publicly visible for now; narrow this to
-// `active` only once an approval step exists.
+// relevance-ranking "matching engine" from Section 9 (not built yet). Only
+// approved (`active`) listings are public.
 export async function searchListings({
   q,
   city,
+  state,
   limit,
   page,
   international,
@@ -101,30 +101,7 @@ export async function searchListings({
   maxPrice,
   agentId,
 }: SearchListingsInput) {
-  const filter: Record<string, unknown> = { status: { $in: ['pending_review', 'active'] } };
-
-  if (city) {
-    filter['location.city'] = new RegExp(escapeRegex(city), 'i');
-  }
-  if (q) {
-    const pattern = new RegExp(escapeRegex(q), 'i');
-    filter.$or = [{ title: pattern }, { description: pattern }, { 'location.city': pattern }];
-  }
-  if (international != null) {
-    filter['location.country'] = international ? { $ne: 'Nigeria' } : 'Nigeria';
-  }
-  if (propertyType) {
-    filter.propertyType = propertyType;
-  }
-  if (minPrice != null || maxPrice != null) {
-    filter['price.amount'] = {
-      ...(minPrice != null ? { $gte: minPrice } : {}),
-      ...(maxPrice != null ? { $lte: maxPrice } : {}),
-    };
-  }
-  if (agentId) {
-    filter.createdBy = new Types.ObjectId(agentId);
-  }
+  const filter = buildSearchFilter({ q, city, state, international, propertyType, minPrice, maxPrice, agentId });
 
   const skip = (page - 1) * limit;
   const now = new Date();
@@ -194,8 +171,8 @@ export async function searchListings({
   };
 }
 
-// Public single-listing fetch — same visibility rule as search (only
-// pending_review/active), so a draft can't be viewed just by guessing its id.
+// Public single-listing fetch — same visibility rule as search (only active),
+// so an unapproved listing can't be viewed just by guessing its id.
 export async function getListingById(id: string) {
   // A public route gets hit with arbitrary garbage in the URL far more than
   // the auth-gated ones — a malformed id should 404, not fall through to a
@@ -204,7 +181,7 @@ export async function getListingById(id: string) {
     throw ApiError.notFound('Listing not found');
   }
 
-  const listing = await Property.findOne({ _id: id, status: { $in: ['pending_review', 'active'] } }).populate<{
+  const listing = await Property.findOne({ _id: id, status: 'active' }).populate<{
     createdBy: PopulatedCreator;
   }>('createdBy', CREATOR_PLAN_FIELDS);
 
@@ -224,7 +201,7 @@ export async function getListingContact(id: string) {
     throw ApiError.notFound('Listing not found');
   }
 
-  const listing = await Property.findOne({ _id: id, status: { $in: ['pending_review', 'active'] } }).populate<{
+  const listing = await Property.findOne({ _id: id, status: 'active' }).populate<{
     createdBy: { name: string; email: string; phone?: string; businessName?: string; suspended?: boolean } | null;
   }>('createdBy', 'name email phone businessName suspended');
 
@@ -237,6 +214,9 @@ export async function getListingContact(id: string) {
 }
 
 export async function updateListing(userId: string, listingId: string, input: UpdateListingInput) {
+  if (!isValidObjectId(listingId)) {
+    throw ApiError.notFound('Listing not found');
+  }
   const listing = await Property.findById(listingId);
   if (!listing) {
     throw ApiError.notFound('Listing not found');
@@ -245,13 +225,42 @@ export async function updateListing(userId: string, listingId: string, input: Up
     throw ApiError.forbidden('You do not have access to this listing');
   }
 
+  if (input.media && input.media.length > Math.max(MAX_PHOTOS, listing.media.length)) {
+    throw ApiError.badRequest(`A listing can have at most ${MAX_PHOTOS} photos`);
+  }
+
+  const before = reviewedContent(listing);
+  const wasLive = listing.status === 'active';
   Object.assign(listing, input);
+  await listing.validate();
+
+  // Any real change goes back to an admin; saving without changes doesn't.
+  if (!isDeepStrictEqual(before, reviewedContent(listing)) && listing.status !== 'draft') {
+    listing.needsReview = true;
+    // Listings that were live before approvals existed count as already announced.
+    if (wasLive && !listing.approvedAt) listing.approvedAt = listing.createdAt;
+    if (listing.status === 'active' || listing.status === 'rejected') {
+      listing.status = 'pending_review';
+      listing.submittedAt = new Date();
+      listing.rejectionReason = undefined;
+    }
+  }
+
   await listing.save();
   return listing;
 }
 
+// The parts of a listing an admin approves, as plain comparable data.
+function reviewedContent(listing: { toObject: () => unknown }): unknown {
+  const { title, description, listingType, propertyType, price, fees, location, specifications, media } =
+    listing.toObject() as Record<string, unknown>;
+  return JSON.parse(
+    JSON.stringify({ title, description, listingType, propertyType, price, fees, location, specifications, media }),
+  );
+}
+
 // Marks a listing sold/rented/withdrawn (hiding it from every public query,
-// which only ever return pending_review/active) or restores it. The record,
+// which only ever return active) or restores it. The record,
 // its photos and its visitor stats all stay in the owner's dashboard.
 export async function setListingAvailability(userId: string, listingId: string, { available, reason }: AvailabilityInput) {
   if (!isValidObjectId(listingId)) {
@@ -272,8 +281,13 @@ export async function setListingAvailability(userId: string, listingId: string, 
     throw ApiError.forbidden('This listing was removed by EstateAI. Contact support if you think this is a mistake.');
   }
 
+  if (listing.status === 'rejected') {
+    throw ApiError.badRequest('This listing was not approved. Edit it to send it for review again.');
+  }
+
   if (available) {
-    listing.status = 'active';
+    if (listing.needsReview && listing.status !== 'pending_review') listing.submittedAt = new Date();
+    listing.status = listing.needsReview ? 'pending_review' : 'active';
     listing.unavailableReason = undefined;
     listing.unavailableAt = undefined;
   } else {
@@ -291,4 +305,30 @@ export async function setListingAvailability(userId: string, listingId: string, 
 
   await listing.save();
   return listing;
+}
+
+// Permanent: the listing, its leads and its visitor stats all go. (Marking a
+// listing sold or withdrawn is the reversible option.)
+export async function deleteListing(userId: string, listingId: string): Promise<void> {
+  if (!isValidObjectId(listingId)) {
+    throw ApiError.notFound('Listing not found');
+  }
+  const listing = await Property.findById(listingId);
+  if (!listing) {
+    throw ApiError.notFound('Listing not found');
+  }
+  if (listing.createdBy.toString() !== userId) {
+    throw ApiError.forbidden('You do not have access to this listing');
+  }
+  // A moderation takedown stays on record.
+  if (listing.unavailableReason === 'removed') {
+    throw ApiError.forbidden('This listing was removed by EstateAI. Contact support if you think this is a mistake.');
+  }
+
+  await DeletedListing.create({ userId: listing.createdBy, listingCreatedAt: listing.createdAt });
+  await Promise.all([
+    Lead.deleteMany({ property: listing._id }),
+    PropertyEvent.deleteMany({ property: listing._id }),
+  ]);
+  await listing.deleteOne();
 }

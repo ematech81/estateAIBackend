@@ -6,6 +6,7 @@ import { contactRequestSchema } from '../events/event.validation';
 import { extractListingDraft } from '../../services/ai/extraction.service';
 import {
   createListing,
+  deleteListing,
   getListingById,
   getListingContact,
   getMyListings,
@@ -81,4 +82,10 @@ export const setAvailability = asyncHandler(async (req: Request, res: Response) 
   const input = availabilitySchema.parse(req.body);
   const listing = await setListingAvailability(req.user.sub, req.params.id, input);
   res.status(200).json({ listing });
+});
+
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized();
+  await deleteListing(req.user.sub, req.params.id);
+  res.status(204).end();
 });

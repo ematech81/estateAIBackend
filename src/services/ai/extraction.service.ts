@@ -1,5 +1,6 @@
 import { AIProvider, ListingDraft } from './AIProvider';
 import { OpenAIProvider } from './OpenAIProvider';
+import { normalizeCurrency } from '../../utils/currency';
 
 let provider: AIProvider | undefined;
 
@@ -21,5 +22,7 @@ export function setAIProvider(mock: AIProvider): void {
 }
 
 export async function extractListingDraft(rawText: string): Promise<ListingDraft> {
-  return getProvider().extractListingDraft(rawText);
+  const draft = await getProvider().extractListingDraft(rawText);
+  const { currency } = draft.price;
+  return currency ? { ...draft, price: { ...draft.price, currency: normalizeCurrency(currency) } } : draft;
 }

@@ -2,6 +2,8 @@ import { Schema, model, Document, Types } from 'mongoose';
 import { Property } from './Property';
 import { Lead } from './Lead';
 import { PropertyEvent } from './PropertyEvent';
+import { SavedSearch } from './SavedSearch';
+import { DeletedListing } from './DeletedListing';
 import { PlanTier } from '../config/plans';
 import { getEffectivePlanTier } from '../services/plans/plan.service';
 
@@ -91,6 +93,8 @@ const userSchema = new Schema<IUser>(
 // Payment rows are simply orphaned (their `user` ref points nowhere), not
 // missing.
 async function cascadeDeleteForUserIds(userIds: Types.ObjectId[]): Promise<void> {
+  await SavedSearch.deleteMany({ userId: { $in: userIds } });
+  await DeletedListing.deleteMany({ userId: { $in: userIds } });
   if (userIds.length === 0) return;
   await Promise.all([
     Property.deleteMany({ createdBy: { $in: userIds } }),

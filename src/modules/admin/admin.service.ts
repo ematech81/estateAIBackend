@@ -3,12 +3,15 @@ import { AdminAction, logAdminAction } from '../../models/AdminAction';
 import { Payment } from '../../models/Payment';
 import { IProperty, Property } from '../../models/Property';
 import { PropertyEvent } from '../../models/PropertyEvent';
+import { notifyNewListingIfPremium } from '../payments/payment.service';
+import { notifySearchAlerts } from '../savedSearches/savedSearch.alerts';
 import { IUser, User } from '../../models/User';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
 import { ApiError } from '../../utils/ApiError';
 import {
   ListActivityInput,
   ListListingsInput,
+  ReviewListingInput,
   ListPaymentsInput,
   ListUsersInput,
 } from './admin.validation';
@@ -384,11 +387,13 @@ export async function listListings(input: ListListingsInput) {
   if (input.removed === true) filter.unavailableReason = 'removed';
   if (input.removed === false) filter.unavailableReason = { $ne: 'removed' };
   if (input.agentId) filter.createdBy = new Types.ObjectId(input.agentId);
+  // The review queue is worked oldest first.
+  const order: Record<string, 1 | -1> = input.status === 'pending_review' ? { submittedAt: 1, createdAt: 1 } : { createdAt: -1 };
 
   const { skip, limit } = paginate(input.page, input.limit);
   const [listings, total] = await Promise.all([
     Property.find(filter)
-      .sort({ createdAt: -1 })
+      .sort(order)
       .skip(skip)
       .limit(limit)
       .populate<{ createdBy: { _id: Types.ObjectId; name: string; email: string; suspended?: boolean } | null }>(
@@ -415,6 +420,15 @@ export async function listListings(input: ListListingsInput) {
       city: l.location.city,
       state: l.location.state,
       photo: l.media[0],
+      // What the admin needs to judge a listing that isn't public yet.
+      description: l.description,
+      media: l.media,
+      fees: l.fees,
+      location: l.location,
+      specifications: l.specifications,
+      submittedAt: l.submittedAt ?? l.createdAt,
+      updatedAt: l.updatedAt,
+      rejectionReason: l.rejectionReason,
       unavailableReason: l.unavailableReason,
       views: viewsById.get(l._id.toString()) ?? 0,
       createdAt: l.createdAt,
@@ -439,7 +453,7 @@ export async function moderateListing(adminId: string, listingId: string, action
     if (listing.unavailableReason !== 'removed') {
       throw ApiError.badRequest('Only a listing removed by an admin can be restored here');
     }
-    listing.status = 'active';
+    listing.status = listing.needsReview ? 'pending_review' : 'active';
     listing.unavailableReason = undefined;
     listing.unavailableAt = undefined;
   }
@@ -454,6 +468,52 @@ export async function moderateListing(adminId: string, listingId: string, action
     note,
   });
   return { id: listing._id.toString(), status: listing.status, unavailableReason: listing.unavailableReason };
+}
+
+export async function reviewListing(adminId: string, listingId: string, { action, reason, seenUpdatedAt }: ReviewListingInput) {
+  requireValidId(listingId, 'Listing');
+  const listing = await Property.findById(listingId);
+  if (!listing) throw ApiError.notFound('Listing not found');
+  if (listing.status !== 'pending_review') {
+    throw ApiError.badRequest('This listing is no longer waiting for review');
+  }
+  if (listing.updatedAt.getTime() !== new Date(seenUpdatedAt).getTime()) {
+    throw ApiError.badRequest('The agent changed this listing while you were reviewing it. Reload and check it again.');
+  }
+
+  const firstApproval = action === 'approve' && !listing.approvedAt;
+  if (action === 'approve') {
+    listing.status = 'active';
+    listing.needsReview = false;
+    listing.rejectionReason = undefined;
+    listing.approvedAt ??= new Date();
+  } else {
+    listing.status = 'rejected';
+    listing.rejectionReason = reason;
+  }
+  await listing.save();
+
+  await logAdminAction({
+    adminId,
+    type: action === 'approve' ? 'listing.approve' : 'listing.reject',
+    targetType: 'listing',
+    targetId: listing._id,
+    targetLabel: listing.title,
+    note: action === 'reject' ? reason : undefined,
+  });
+
+  // Fire-and-forget: the emails never block or fail the approval.
+  if (firstApproval) {
+    const posterId = listing.createdBy.toString();
+    notifyNewListingIfPremium(listing, posterId).catch((err) => {
+      console.error('New-listing notification failed:', err);
+    });
+    notifySearchAlerts(listing, posterId).catch((err) => {
+      console.error('Search alerts failed:', err);
+    });
+  }
+
+  return { id: listing._id.toString(), status: listing.status, rejectionReason: listing.rejectionReason };
 }
 
 // --------------------------------------------------------------- payments

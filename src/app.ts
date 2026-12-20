@@ -12,6 +12,7 @@ import { eventRouter } from './modules/events/event.routes';
 import { adminRouter } from './modules/admin/admin.routes';
 import { uploadRouter } from './modules/uploads/upload.routes';
 import { analyticsRouter } from './modules/analytics/analytics.routes';
+import { savedSearchRouter } from './modules/savedSearches/savedSearch.routes';
 import { blogRouter } from './modules/blog/blog.routes';
 import { blogAdminRouter } from './modules/blogAdmin/blogAdmin.routes';
 import { korapayWebhookRouter, paymentRouter } from './modules/payments/payment.routes';
@@ -56,6 +57,7 @@ export function createApp(): Express {
   app.use('/api/auth', authRouter);
   app.use('/api/listings', listingRouter);
   app.use('/api/users', userRouter);
+  app.use('/api/saved-searches', savedSearchRouter);
   app.use('/api/events', eventRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/uploads', uploadRouter);

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { normalizeCurrency } from '../../utils/currency';
+
+export const MAX_PHOTOS = 5;
 
 export const draftRequestSchema = z.object({
   text: z.string().min(10, 'Description is too short to extract anything useful from'),
@@ -27,9 +30,18 @@ export const createListingSchema = z.object({
   ]),
   price: z.object({
     amount: z.number().positive('Price must be greater than 0'),
-    currency: z.string().min(1).default('NGN'),
+    currency: z.string().trim().min(1).default('NGN').transform(normalizeCurrency),
     period: z.enum(['yearly', 'monthly', 'one_time', 'nightly']),
   }),
+  // Sending `fees` replaces the whole set; leaving it out keeps what's there.
+  fees: z
+    .object({
+      agency: z.number().min(0).optional(),
+      legal: z.number().min(0).optional(),
+      caution: z.number().min(0).optional(),
+      other: z.number().min(0).optional(),
+    })
+    .optional(),
   location: z.object({
     country: z.string().min(1).default('Nigeria'),
     state: z.string().optional(),
@@ -44,11 +56,13 @@ export const createListingSchema = z.object({
     sizeSqm: z.number().positive().optional(),
     amenities: z.array(z.string()).default([]),
   }),
-  media: z.array(z.string()).default([]),
+  media: z.array(z.string()).max(MAX_PHOTOS, `A listing can have at most ${MAX_PHOTOS} photos`).default([]),
 });
 export type CreateListingInput = z.infer<typeof createListingSchema>;
 
-export const updateListingSchema = createListingSchema.partial();
+// The photo limit for edits is checked in the service, so that an older listing
+// with more photos can still have its other details changed.
+export const updateListingSchema = createListingSchema.partial().extend({ media: z.array(z.string()).optional() });
 export type UpdateListingInput = z.infer<typeof updateListingSchema>;
 
 // Public search — deliberately loose (plain text/city match, not the AI
@@ -58,6 +72,8 @@ export type UpdateListingInput = z.infer<typeof updateListingSchema>;
 export const searchListingsSchema = z.object({
   q: z.string().trim().min(1).optional(),
   city: z.string().trim().min(1).optional(),
+  // A state name, or a major city such as Port Harcourt.
+  state: z.string().trim().min(1).max(50).optional(),
   limit: z.coerce.number().int().min(1).max(24).default(12),
   page: z.coerce.number().int().min(1).default(1),
   // International filter — no separate data source anymore (RentCast was

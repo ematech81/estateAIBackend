@@ -1,3 +1,5 @@
+import { reviewListing } from '../src/modules/admin/admin.service';
+import { autoApprove } from './helpers/autoApprove';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
@@ -15,6 +17,7 @@ const mockedSendNewListingEmail = emailService.sendNewListingEmail as jest.Mocke
 
 const app = createApp();
 
+beforeEach(() => autoApprove());
 beforeAll(async () => {
   await startTestDB();
 });
@@ -93,7 +96,7 @@ const validListingPayload = {
 };
 
 describe('POST /api/listings', () => {
-  it('creates a listing for the authenticated agent with status active (no moderation queue yet)', async () => {
+  it('creates a listing for the authenticated agent (approval is skipped here; see review.test.ts)', async () => {
     const token = await registerAndLogin();
     const res = await request(app)
       .post('/api/listings')
@@ -179,6 +182,27 @@ describe('GET /api/listings (search/pagination)', () => {
     expect(res.body).toMatchObject({ total: 5, page: 99, totalPages: 1 });
   });
 
+  it('filters by state, matching spelling variants and the city', async () => {
+    const token = await registerAndLogin();
+    const create = (title: string, state: string | undefined, city: string) =>
+      request(app)
+        .post('/api/listings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...validListingPayload, title, location: { country: 'Nigeria', state, city } });
+    // Free plan allows two listings a month.
+    await create('Flat in Lekki area', 'Lagos State', 'Lekki');
+    await create('House in Abuja area', 'FCT', 'Gwarinpa');
+
+    const titles = async (query: string) =>
+      (await request(app).get(`/api/listings?${query}`)).body.listings.map((l: { title: string }) => l.title);
+
+    expect(await titles('state=Lagos')).toEqual(['Flat in Lekki area']);
+    expect(await titles('state=Abuja')).toEqual(['House in Abuja area']);
+    expect(await titles('state=Lekki')).toEqual(['Flat in Lekki area']);
+    expect(await titles('state=Kano')).toEqual([]);
+    expect(await titles('state=Lagos&q=Abuja')).toEqual([]);
+  });
+
   it('filters by international (location.country !== Nigeria)', async () => {
     const token = await registerAndLogin();
     await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send(validListingPayload); // Nigeria
@@ -237,15 +261,21 @@ describe('GET /api/listings (search/pagination)', () => {
 });
 
 describe('New-listing email notification (Premium plan only)', () => {
-  // createListing() fires this without awaiting it (fire-and-forget) so it
+  // Approval fires this without awaiting it (fire-and-forget) so it
   // never blocks or fails the create response — give the microtask queue
   // one tick to let it actually run before asserting on the mock.
   const flush = () => new Promise((r) => setTimeout(r, 50));
+  beforeEach(() => jest.restoreAllMocks());
+  const publish = async (token: string, body: object) => {
+    const res = await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send(body);
+    const { _id, updatedAt } = res.body.listing;
+    await reviewListing('64b64b64b64b64b64b64b64b', _id, { action: 'approve', seenUpdatedAt: updatedAt });
+  };
 
   it('does not email anyone when a Free-plan agent publishes', async () => {
     const token = await registerAndLogin();
     await User.updateOne({ email: 'agent@example.com' }, { emailMarketingOptIn: false });
-    await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send(validListingPayload);
+    await publish(token, validListingPayload);
     await flush();
 
     expect(mockedSendNewListingEmail).not.toHaveBeenCalled();
@@ -261,10 +291,7 @@ describe('New-listing email notification (Premium plan only)', () => {
     await User.updateOne({ email: 'opted-in@example.com' }, { emailMarketingOptIn: true });
     await registerAndLogin('opted-out@example.com'); // opted-in defaults false — deliberately left as-is
 
-    await request(app)
-      .post('/api/listings')
-      .set('Authorization', `Bearer ${posterToken}`)
-      .send({ ...validListingPayload, title: 'A Premium Listing' });
+    await publish(posterToken, { ...validListingPayload, title: 'A Premium Listing' });
     await flush();
 
     expect(mockedSendNewListingEmail).toHaveBeenCalledTimes(1);
@@ -280,7 +307,7 @@ describe('New-listing email notification (Premium plan only)', () => {
       { planTier: 'premium', planExpiresAt: new Date(Date.now() + 30 * 86_400_000), emailMarketingOptIn: true },
     );
 
-    await request(app).post('/api/listings').set('Authorization', `Bearer ${posterToken}`).send(validListingPayload);
+    await publish(posterToken, validListingPayload);
     await flush();
 
     expect(mockedSendNewListingEmail).not.toHaveBeenCalled();
@@ -490,8 +517,8 @@ describe('PATCH /api/listings/:id', () => {
     expect(res.body.listing.title).toBe('Updated title');
     expect(res.body.listing.price.amount).toBe(9_500_000);
 
-    const fetchRes = await request(app).get(`/api/listings/${listingId}`);
-    expect(fetchRes.body.listing.title).toBe('Updated title');
+    const mine = await request(app).get('/api/listings/mine').set('Authorization', `Bearer ${token}`);
+    expect(mine.body.listings[0]).toMatchObject({ title: 'Updated title', status: 'pending_review' });
   });
 
   it('rejects an edit that would make the price non-positive, even for the owner', async () => {
@@ -638,5 +665,86 @@ describe('PATCH /api/listings/:id/availability', () => {
 
     const res = await request(app).get('/api/analytics/performance').set('Authorization', `Bearer ${token}`);
     expect(res.body.listings[0]).toMatchObject({ id, status: 'inactive', views: 1 });
+  });
+});
+
+describe('Currency spelling', () => {
+  it('stores "naira" and the naira sign as NGN, in drafts and listings', async () => {
+    const token = await registerAndLogin();
+    setAIProvider({ extractListingDraft: async () => ({ ...fakeDraft, price: { ...fakeDraft.price, currency: 'naira' } }) });
+    const auth = { Authorization: `Bearer ${token}` };
+    const draft = await request(app).post('/api/listings/draft').set(auth).send({ text: 'a'.repeat(20) });
+    expect(draft.body.draft.price.currency).toBe('NGN');
+
+    for (const currency of ['Naira', '₦']) {
+      const res = await request(app)
+        .post('/api/listings')
+        .set(auth)
+        .send({ ...validListingPayload, price: { ...validListingPayload.price, currency } });
+      expect(res.body.listing.price.currency).toBe('NGN');
+    }
+  });
+});
+
+describe('Rent fees', () => {
+  const rent = {
+    title: 'Two bedroom flat at Shelter Extension',
+    description: 'Ensuite rooms with Band A light, now vacant.',
+    listingType: 'rent',
+    propertyType: 'apartment',
+    price: { amount: 2500000, period: 'yearly' },
+    location: { city: 'Port Harcourt' },
+    specifications: {},
+  };
+  const fees = { agency: 250000, legal: 250000, caution: 200000 };
+
+  it('saves the fees, shows them publicly and keeps them when another field is edited', async () => {
+    const auth = { Authorization: `Bearer ${await registerAndLogin()}` };
+    const created = await request(app).post('/api/listings').set(auth).send({ ...rent, fees });
+    expect(created.status).toBe(201);
+    const id = created.body.listing._id;
+
+    await request(app).patch(`/api/listings/${id}`).set(auth).send({ title: 'A renamed flat' });
+
+    const mine = await request(app).get('/api/listings/mine').set(auth);
+    expect(mine.body.listings.find((l: { _id: string }) => l._id === id).fees).toEqual(fees);
+  });
+
+  it('keeps only "other" fees on a listing that is not for rent', async () => {
+    const auth = { Authorization: `Bearer ${await registerAndLogin()}` };
+    const created = await request(app).post('/api/listings').set(auth).send({ ...rent, fees: { ...fees, other: 50000 } });
+
+    const sale = await request(app)
+      .patch(`/api/listings/${created.body.listing._id}`)
+      .set(auth)
+      .send({ listingType: 'sale', price: { amount: 90000000, period: 'one_time' } });
+
+    expect(sale.body.listing.fees).toEqual({ other: 50000 });
+  });
+
+  it('rejects a negative fee', async () => {
+    const auth = { Authorization: `Bearer ${await registerAndLogin()}` };
+    const res = await request(app).post('/api/listings').set(auth).send({ ...rent, fees: { agency: -1 } });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('Deleting a listing', () => {
+  it('is owner-only, permanent, and still counts toward the monthly limit', async () => {
+    const owner = { Authorization: `Bearer ${await registerAndLogin()}` };
+    const other = { Authorization: `Bearer ${await registerAndLogin('other@example.com')}` };
+    const create = () => request(app).post('/api/listings').set(owner).send(validListingPayload);
+    const id = (await create()).body.listing._id;
+
+    expect((await request(app).delete(`/api/listings/${id}`)).status).toBe(401);
+    expect((await request(app).delete(`/api/listings/${id}`).set(other)).status).toBe(403);
+    expect((await request(app).delete(`/api/listings/${id}`).set(owner)).status).toBe(204);
+    expect((await request(app).get(`/api/listings/${id}`)).status).toBe(404);
+    expect((await request(app).get('/api/listings/mine').set(owner)).body.listings).toHaveLength(0);
+    expect((await request(app).delete(`/api/listings/${id}`).set(owner)).status).toBe(404);
+
+    // Free plan: two a month, and the deleted one is still one of them.
+    expect((await create()).status).toBe(201);
+    expect((await create()).status).toBe(403);
   });
 });

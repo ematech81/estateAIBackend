@@ -23,7 +23,7 @@ export async function recordEvent({ propertyId, type, visitorId, viewerId }: Rec
   }
 
   // Same visibility rule as the public listing endpoints.
-  const property = await Property.findOne({ _id: propertyId, status: { $in: ['pending_review', 'active'] } }).select(
+  const property = await Property.findOne({ _id: propertyId, status: 'active' }).select(
     'createdBy',
   );
   if (!property) {

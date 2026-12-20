@@ -89,6 +89,28 @@ export async function sendNewListingEmail(
   );
 }
 
+// Only sent to people who switched alerts on for a saved search.
+export async function sendSearchAlertEmail(
+  toEmail: string,
+  toName: string,
+  listingTitle: string,
+  listingUrl: string,
+): Promise<void> {
+  await sendTransactionalEmail(
+    toEmail,
+    toName,
+    `Matches your search: ${listingTitle}`,
+    emailButtonHtml({
+      heading: 'A property matches your saved search',
+      name: toName,
+      body: `"${listingTitle}" was just listed on EstateAI and matches a search you saved.`,
+      buttonLabel: 'View Listing',
+      url: listingUrl,
+      footnote: "You're getting this because you turned on alerts for a saved search. Turn them off under Account > Saved searches in the EstateAI app.",
+    }),
+  );
+}
+
 // Shared layout for every "one message, one button, one plain-text
 // fallback link" transactional email — password reset and email
 // verification both fit this shape, so the template lives once.

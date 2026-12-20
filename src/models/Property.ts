@@ -18,7 +18,8 @@ export type PropertyType =
   | 'land'
   | 'commercial'
   | 'other';
-export type PropertyStatus = 'draft' | 'pending_review' | 'active' | 'inactive';
+// New listings wait in 'pending_review' until an admin approves or rejects them.
+export type PropertyStatus = 'draft' | 'pending_review' | 'active' | 'inactive' | 'rejected';
 // Why a listing was taken off the market (status 'inactive'). Kept on the
 // record — rather than deleting the listing — so agents retain their history
 // and analytics for properties that are sold/rented/withdrawn.
@@ -31,6 +32,16 @@ export interface IPropertyPrice {
   amount: number;
   currency: string;
   period: PricePeriod;
+}
+
+// Extra charges on top of the price. Agency, legal and caution apply to rent
+// only; "other" applies to any listing. The total package is price + these,
+// worked out when shown rather than stored.
+export interface IPropertyFees {
+  agency?: number;
+  legal?: number;
+  caution?: number;
+  other?: number;
 }
 
 export interface IPropertyLocation {
@@ -61,7 +72,15 @@ export interface IProperty extends Document {
   status: PropertyStatus;
   unavailableReason?: UnavailableReason;
   unavailableAt?: Date;
+  // True while the current content hasn't been approved, so a withdrawn
+  // listing can't be republished around the review.
+  needsReview: boolean;
+  submittedAt?: Date;
+  // When it was first approved; new-listing emails go out only that once.
+  approvedAt?: Date;
+  rejectionReason?: string;
   price: IPropertyPrice;
+  fees?: IPropertyFees;
   location: IPropertyLocation;
   specifications: IPropertySpecifications;
   media: string[];
@@ -74,6 +93,16 @@ const priceSchema = new Schema<IPropertyPrice>(
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, required: true, default: 'NGN' },
     period: { type: String, enum: ['yearly', 'monthly', 'one_time', 'nightly'], required: true },
+  },
+  { _id: false },
+);
+
+const feesSchema = new Schema<IPropertyFees>(
+  {
+    agency: { type: Number, min: 0 },
+    legal: { type: Number, min: 0 },
+    caution: { type: Number, min: 0 },
+    other: { type: Number, min: 0 },
   },
   { _id: false },
 );
@@ -128,18 +157,29 @@ const propertySchema = new Schema<IProperty>(
     },
     status: {
       type: String,
-      enum: ['draft', 'pending_review', 'active', 'inactive'],
+      enum: ['draft', 'pending_review', 'active', 'inactive', 'rejected'],
       default: 'pending_review',
     },
     unavailableReason: { type: String, enum: UNAVAILABLE_REASONS },
     unavailableAt: { type: Date },
+    needsReview: { type: Boolean, default: false },
+    submittedAt: { type: Date },
+    approvedAt: { type: Date },
+    rejectionReason: { type: String, trim: true },
     price: { type: priceSchema, required: true },
+    fees: { type: feesSchema },
     location: { type: locationSchema, required: true },
     specifications: { type: specificationsSchema, required: true, default: () => ({ amenities: [] }) },
     media: { type: [String], default: [] },
   },
   { timestamps: true },
 );
+
+propertySchema.pre('validate', function () {
+  if (this.listingType !== 'rent' && this.fees) {
+    this.fees = this.fees.other ? { other: this.fees.other } : undefined;
+  }
+});
 
 propertySchema.index({ 'location.city': 1 });
 propertySchema.index({ status: 1 });

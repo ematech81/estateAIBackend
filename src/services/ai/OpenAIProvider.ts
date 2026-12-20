@@ -14,6 +14,9 @@ Rules (do not break these):
 - Never invent, guess, or estimate a value that is not present in the text (no "typical" prices, sizes, or amenities).
 - If a field is not mentioned, its value MUST be null (or an empty array for amenities) — do not omit the field.
 - "description" must always be filled: reproduce the agent's text, lightly cleaned up, but do not add facts to it.
+- "currency" must be a three-letter ISO 4217 code, e.g. "NGN" for naira or ₦, "USD" for dollars.
+- "price.amount" is the rent or asking price alone, never the "total package". Extra charges go in "fees": agency fee, legal fee, caution deposit, and any other charges (added together) as "other".
+- Write amounts as plain numbers, e.g. "2.5m" is 2500000 and "250k" is 250000.
 - Respond with ONLY a single JSON object matching this exact shape, no prose, no markdown fences:
 
 {
@@ -22,6 +25,7 @@ Rules (do not break these):
   "listingType": "rent" | "sale" | "shortlet" | null,
   "propertyType": "apartment" | "duplex" | "bungalow" | "terrace" | "detached_house" | "semi_detached_house" | "land" | "commercial" | "other" | null,
   "price": { "amount": number | null, "currency": string | null, "period": "yearly" | "monthly" | "one_time" | "nightly" | null },
+  "fees": { "agency": number | null, "legal": number | null, "caution": number | null, "other": number | null },
   "location": { "country": string | null, "state": string | null, "city": string | null, "district": string | null, "address": string | null },
   "specifications": { "bedrooms": number | null, "bathrooms": number | null, "sizeSqm": number | null, "amenities": string[] }
 }`;

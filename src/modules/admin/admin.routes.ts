@@ -6,6 +6,7 @@ import {
   moderation,
   overview,
   payments,
+  review,
   suspension,
   userDetail,
   users,
@@ -25,5 +26,6 @@ adminRouter.patch('/users/:id/verification', verification);
 adminRouter.patch('/users/:id/suspension', suspension);
 adminRouter.get('/listings', listings);
 adminRouter.patch('/listings/:id/moderation', moderation);
+adminRouter.patch('/listings/:id/review', review);
 adminRouter.get('/payments', payments);
 adminRouter.get('/activity', activity);

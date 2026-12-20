@@ -7,6 +7,8 @@ export type AdminActionType =
   | 'user.unsuspend'
   | 'user.verify'
   | 'user.unverify'
+  | 'listing.approve'
+  | 'listing.reject'
   | 'listing.remove'
   | 'listing.restore'
   | 'blog.create'

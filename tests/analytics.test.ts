@@ -1,9 +1,11 @@
+import { autoApprove } from './helpers/autoApprove';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
 
 const app = createApp();
 
+beforeEach(() => autoApprove());
 beforeAll(async () => {
   await startTestDB();
 });

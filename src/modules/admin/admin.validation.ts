@@ -40,7 +40,7 @@ export const setSuspensionSchema = z.object({
 
 export const listListingsSchema = z.object({
   search: z.string().trim().min(1).max(100).optional(),
-  status: z.enum(['draft', 'pending_review', 'active', 'inactive']).optional(),
+  status: z.enum(['draft', 'pending_review', 'active', 'inactive', 'rejected']).optional(),
   listingType: z.enum(['rent', 'sale', 'shortlet']).optional(),
   removed: boolString,
   agentId: objectId.optional(),
@@ -53,6 +53,21 @@ export const moderateListingSchema = z.object({
   action: z.enum(['remove', 'restore']),
   note: z.string().trim().max(500).optional(),
 });
+
+export const reviewListingSchema = z
+  .object({
+    action: z.enum(['approve', 'reject']),
+    // Shown to the agent, so a rejection must say why.
+    reason: z.string().trim().max(500).optional(),
+    // The listing's updatedAt as the admin saw it, so an edit made meanwhile
+    // is never approved unseen.
+    seenUpdatedAt: z.string().datetime(),
+  })
+  .refine((v) => v.action !== 'reject' || (v.reason?.length ?? 0) >= 5, {
+    message: 'Give a reason for rejecting this listing (at least 5 characters)',
+    path: ['reason'],
+  });
+export type ReviewListingInput = z.infer<typeof reviewListingSchema>;
 
 export const listPaymentsSchema = z.object({
   status: z.enum(['pending', 'success', 'failed']).optional(),

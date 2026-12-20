@@ -9,6 +9,7 @@ import {
   listPayments,
   listUsers,
   moderateListing,
+  reviewListing,
   setUserSuspension,
   setUserVerification,
 } from './admin.service';
@@ -19,6 +20,7 @@ import {
   listUsersSchema,
   moderateListingSchema,
   overviewQuerySchema,
+  reviewListingSchema,
   setSuspensionSchema,
   setVerificationSchema,
 } from './admin.validation';
@@ -61,6 +63,11 @@ export const listings = asyncHandler(async (req: Request, res: Response) => {
 export const moderation = asyncHandler(async (req: Request, res: Response) => {
   const { action, note } = moderateListingSchema.parse(req.body);
   const listing = await moderateListing(adminId(req), req.params.id, action, note);
+  res.status(200).json({ listing });
+});
+
+export const review = asyncHandler(async (req: Request, res: Response) => {
+  const listing = await reviewListing(adminId(req), req.params.id, reviewListingSchema.parse(req.body));
   res.status(200).json({ listing });
 });
 

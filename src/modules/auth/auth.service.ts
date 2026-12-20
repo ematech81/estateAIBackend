@@ -23,11 +23,11 @@ function hashToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
 
-function issueToken(userId: string, role: string): string {
+function issueToken(userId: string, role: string, rememberMe = false): string {
   // @types/jsonwebtoken narrows `expiresIn` to a template-literal union
   // (e.g. "7d") rather than plain `string`; env vars are always strings, so
   // the cast is safe here and keeps the env schema simple.
-  const options: jwt.SignOptions = { expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] };
+  const options: jwt.SignOptions = { expiresIn: (rememberMe ? '30d' : env.JWT_EXPIRES_IN) as jwt.SignOptions['expiresIn'] };
   return jwt.sign({ sub: userId, role }, env.JWT_SECRET, options);
 }
 
@@ -223,6 +223,6 @@ export async function loginUser(input: LoginInput) {
     throw ApiError.forbidden('Your account has been suspended. Contact EstateAI support.');
   }
 
-  const token = issueToken(user._id.toString(), user.role);
+  const token = issueToken(user._id.toString(), user.role, input.rememberMe);
   return { token, user };
 }

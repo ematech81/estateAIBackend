@@ -26,6 +26,15 @@ export const listingDraftSchema = z.object({
     currency: z.string().nullable(),
     period: z.enum(['yearly', 'monthly', 'one_time', 'nightly']).nullable(),
   }),
+  fees: z
+    .object({
+      agency: z.number().nullable(),
+      legal: z.number().nullable(),
+      caution: z.number().nullable(),
+      other: z.number().nullable(),
+    })
+    .partial()
+    .nullish(),
   location: z.object({
     country: z.string().nullable(),
     state: z.string().nullable(),
