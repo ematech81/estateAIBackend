@@ -72,6 +72,8 @@ export type UpdateListingInput = z.infer<typeof updateListingSchema>;
 export const searchListingsSchema = z.object({
   q: z.string().trim().min(1).optional(),
   city: z.string().trim().min(1).optional(),
+  // Only listings whose owner has an active paid plan.
+  featured: z.enum(['true']).optional(),
   // A state name, or a major city such as Port Harcourt.
   state: z.string().trim().min(1).max(50).optional(),
   limit: z.coerce.number().int().min(1).max(24).default(12),

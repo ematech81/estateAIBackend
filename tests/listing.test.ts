@@ -393,6 +393,34 @@ describe('Search priority (paid plans rank first)', () => {
     expect(res.body.listings[1].featured).toBe(false);
   });
 
+  it('returns only active paid listings when featured=true', async () => {
+    const freeToken = await registerAndLogin('free-f@example.com');
+    const paidToken = await registerAndLogin('paid-f@example.com');
+    const lapsedToken = await registerAndLogin('lapsed-f@example.com');
+    await User.updateOne({ email: 'paid-f@example.com' }, { planTier: 'basic', planExpiresAt: new Date(Date.now() + 86_400_000) });
+    await User.updateOne({ email: 'lapsed-f@example.com' }, { planTier: 'premium', planExpiresAt: new Date(Date.now() - 1000) });
+    for (const [token, title] of [[freeToken, 'Free one'], [paidToken, 'Paid one'], [lapsedToken, 'Lapsed one']]) {
+      await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send({ ...validListingPayload, title });
+    }
+
+    const res = await request(app).get('/api/listings?featured=true');
+
+    expect(res.body.total).toBe(1);
+    expect(res.body.listings.map((l: { title: string }) => l.title)).toEqual(['Paid one']);
+  });
+
+  it('finds a listing in a state capital when the state is picked', async () => {
+    const token = await registerAndLogin('ibadan@example.com');
+    await request(app)
+      .post('/api/listings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...validListingPayload, location: { country: 'Nigeria', city: 'Ibadan' } });
+
+    const res = await request(app).get('/api/listings?state=Oyo');
+
+    expect(res.body.total).toBe(1);
+  });
+
   it('does not let an expired paid plan jump the queue', async () => {
     const freeToken = await registerAndLogin('free-agent2@example.com');
     const lapsedToken = await registerAndLogin('lapsed-agent@example.com');

@@ -6,7 +6,7 @@ import { DeletedListing } from '../../models/DeletedListing';
 import { Lead } from '../../models/Lead';
 import { PropertyEvent } from '../../models/PropertyEvent';
 import { ApiError } from '../../utils/ApiError';
-import { PLANS, PlanTier } from '../../config/plans';
+import { PLANS, PAYABLE_PLANS, PlanTier } from '../../config/plans';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
 import { buildSearchFilter } from './listing.filter';
 import {
@@ -34,7 +34,7 @@ function toPublicListing(listing: WithPopulatedCreator) {
   return {
     ...rest,
     agentVerified,
-    // "Promoted"-style badge on Basic/Premium listings — makes the
+    // "Featured Lister" badge on Basic/Premium listings — makes the
     // "priority on search results" feature actually visible, not just an
     // invisible sort order.
     featured: effectiveTier !== 'free',
@@ -100,6 +100,7 @@ export async function searchListings({
   minPrice,
   maxPrice,
   agentId,
+  featured,
 }: SearchListingsInput) {
   const filter = buildSearchFilter({ q, city, state, international, propertyType, minPrice, maxPrice, agentId });
 
@@ -123,6 +124,9 @@ export async function searchListings({
     },
     { $unwind: '$creator' },
     { $match: { 'creator.suspended': { $ne: true } } },
+    ...(featured
+      ? [{ $match: { 'creator.planTier': { $in: [...PAYABLE_PLANS] }, 'creator.planExpiresAt': { $gt: now } } }]
+      : []),
   ];
 
   const [listings, total] = await Promise.all([

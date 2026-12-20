@@ -7,6 +7,16 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// A listing may name only the capital city, so picking a state finds those too.
+const STATE_CAPITALS: Record<string, string> = {
+  abia: 'Umuahia', adamawa: 'Yola', 'akwa ibom': 'Uyo', anambra: 'Awka', bauchi: 'Bauchi', bayelsa: 'Yenagoa',
+  benue: 'Makurdi', borno: 'Maiduguri', 'cross river': 'Calabar', delta: 'Asaba', ebonyi: 'Abakaliki',
+  edo: 'Benin City', ekiti: 'Ado-Ekiti', enugu: 'Enugu', gombe: 'Gombe', imo: 'Owerri', jigawa: 'Dutse',
+  kaduna: 'Kaduna', kano: 'Kano', katsina: 'Katsina', kebbi: 'Birnin Kebbi', kogi: 'Lokoja', kwara: 'Ilorin',
+  lagos: 'Ikeja', nasarawa: 'Lafia', niger: 'Minna', ogun: 'Abeokuta', ondo: 'Akure', osun: 'Osogbo',
+  oyo: 'Ibadan', plateau: 'Jos', sokoto: 'Sokoto', taraba: 'Jalingo', yobe: 'Damaturu', zamfara: 'Gusau',
+};
+
 // Spellings that mean the same place. Anything else matches only itself.
 const PLACE_ALIASES: Record<string, string[]> = {
   abuja: ['Abuja', 'FCT', 'Federal Capital Territory'],
@@ -17,7 +27,8 @@ const PLACE_ALIASES: Record<string, string[]> = {
 // Whole-value match ("Niger" must not match "Nigeria"), ignoring case and an
 // optional trailing "State".
 function placePattern(place: string): RegExp {
-  const names = PLACE_ALIASES[place.toLowerCase()] ?? [place];
+  const key = place.toLowerCase();
+  const names = PLACE_ALIASES[key] ?? (STATE_CAPITALS[key] ? [place, STATE_CAPITALS[key]] : [place]);
   return new RegExp(`^\\s*(${names.map(escapeRegex).join('|')})(\\s+state)?\\s*$`, 'i');
 }
 
