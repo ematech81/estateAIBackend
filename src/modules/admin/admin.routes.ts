@@ -13,6 +13,7 @@ import {
   users,
   verification,
 } from './admin.controller';
+import { reports, updateReport } from '../reports/report.controller';
 
 export const adminRouter = Router();
 
@@ -31,3 +32,5 @@ adminRouter.patch('/listings/:id/moderation', moderation);
 adminRouter.patch('/listings/:id/review', review);
 adminRouter.get('/payments', payments);
 adminRouter.get('/activity', activity);
+adminRouter.get('/reports', reports);
+adminRouter.patch('/reports/:id', updateReport);
