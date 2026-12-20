@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../../middleware/auth.middleware';
 import {
   activity,
+  listingDetail,
   listings,
   moderation,
   overview,
@@ -25,6 +26,7 @@ adminRouter.get('/users/:id', userDetail);
 adminRouter.patch('/users/:id/verification', verification);
 adminRouter.patch('/users/:id/suspension', suspension);
 adminRouter.get('/listings', listings);
+adminRouter.get('/listings/:id', listingDetail);
 adminRouter.patch('/listings/:id/moderation', moderation);
 adminRouter.patch('/listings/:id/review', review);
 adminRouter.get('/payments', payments);

@@ -70,6 +70,10 @@ describe('Listing review', () => {
     const queue = await request(app).get('/api/admin/listings?status=pending_review').set(t.admin);
     expect(queue.body.listings[0]).toMatchObject({ id: t.id, description: listing.description });
 
+    const detail = await request(app).get(`/api/admin/listings/${t.id}`).set(t.admin);
+    expect(detail.body.listing).toMatchObject({ id: t.id, status: 'pending_review', agent: { email: 'agent@example.com' } });
+    expect((await request(app).get(`/api/admin/listings/${t.id}`).set(t.agent)).status).toBe(403);
+
     expect((await t.review('approve')).body.listing.status).toBe('active');
     expect(await t.publicStatus()).toBe(200);
   });

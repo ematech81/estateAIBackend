@@ -376,6 +376,50 @@ export async function setUserSuspension(adminId: string, userId: string, suspend
 
 // ---------------------------------------------------------------- listings
 
+type ListedProperty = Omit<IProperty, 'createdBy'> & {
+  createdBy: { _id: Types.ObjectId; name: string; email: string; suspended?: boolean } | null;
+};
+
+function toAdminListing(l: ListedProperty, views: number) {
+  return {
+    id: l._id.toString(),
+    title: l.title,
+    status: l.status,
+    listingType: l.listingType,
+    propertyType: l.propertyType,
+    price: l.price,
+    city: l.location.city,
+    state: l.location.state,
+    photo: l.media[0],
+    // What the admin needs to judge a listing that isn't public yet.
+    description: l.description,
+    media: l.media,
+    fees: l.fees,
+    location: l.location,
+    specifications: l.specifications,
+    submittedAt: l.submittedAt ?? l.createdAt,
+    updatedAt: l.updatedAt,
+    rejectionReason: l.rejectionReason,
+    unavailableReason: l.unavailableReason,
+    views: views,
+    createdAt: l.createdAt,
+    agent: l.createdBy
+      ? { id: l.createdBy._id.toString(), name: l.createdBy.name, email: l.createdBy.email, suspended: l.createdBy.suspended === true }
+      : null,
+  };
+}
+
+export async function getAdminListing(listingId: string) {
+  requireValidId(listingId, 'Listing');
+  const listing = await Property.findById(listingId).populate<{ createdBy: ListedProperty['createdBy'] }>(
+    'createdBy',
+    'name email suspended',
+  );
+  if (!listing) throw ApiError.notFound('Listing not found');
+  const views = await PropertyEvent.countDocuments({ property: listing._id, type: 'view' });
+  return toAdminListing(listing as unknown as ListedProperty, views);
+}
+
 export async function listListings(input: ListListingsInput) {
   const filter: FilterQuery<IProperty> = {};
   if (input.search) {
@@ -410,32 +454,7 @@ export async function listListings(input: ListListingsInput) {
   const viewsById = new Map(viewRows.map((r) => [r._id.toString(), r.views]));
 
   return {
-    listings: listings.map((l) => ({
-      id: l._id.toString(),
-      title: l.title,
-      status: l.status,
-      listingType: l.listingType,
-      propertyType: l.propertyType,
-      price: l.price,
-      city: l.location.city,
-      state: l.location.state,
-      photo: l.media[0],
-      // What the admin needs to judge a listing that isn't public yet.
-      description: l.description,
-      media: l.media,
-      fees: l.fees,
-      location: l.location,
-      specifications: l.specifications,
-      submittedAt: l.submittedAt ?? l.createdAt,
-      updatedAt: l.updatedAt,
-      rejectionReason: l.rejectionReason,
-      unavailableReason: l.unavailableReason,
-      views: viewsById.get(l._id.toString()) ?? 0,
-      createdAt: l.createdAt,
-      agent: l.createdBy
-        ? { id: l.createdBy._id.toString(), name: l.createdBy.name, email: l.createdBy.email, suspended: l.createdBy.suspended === true }
-        : null,
-    })),
+    listings: listings.map((l) => toAdminListing(l, viewsById.get(l._id.toString()) ?? 0)),
     ...pageMeta(total, input.page, input.limit),
   };
 }

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/ApiError';
 import {
+  getAdminListing,
   getOverview,
   getUserDetail,
   listActivity,
@@ -58,6 +59,10 @@ export const suspension = asyncHandler(async (req: Request, res: Response) => {
 
 export const listings = asyncHandler(async (req: Request, res: Response) => {
   res.status(200).json(await listListings(listListingsSchema.parse(req.query)));
+});
+
+export const listingDetail = asyncHandler(async (req: Request, res: Response) => {
+  res.status(200).json({ listing: await getAdminListing(req.params.id) });
 });
 
 export const moderation = asyncHandler(async (req: Request, res: Response) => {
