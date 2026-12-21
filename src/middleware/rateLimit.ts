@@ -65,4 +65,15 @@ export const resendVerificationLimit = limiter({ windowMs: 60 * MINUTE, limit: 1
 export const changePasswordLimit = limiter({ windowMs: 15 * MINUTE, limit: 10, key: userOf, failuresOnly: true });
 export const uploadSignatureLimit = limiter({ windowMs: 60 * MINUTE, limit: 60, key: userOf });
 
+// Agents' phone and email are public on request, so slow down bulk collection.
+// The visitor id is chosen by the client, hence the IP-only cap as well.
+export const contactLimits = [
+  limiter({ windowMs: 60 * MINUTE, limit: 100 }),
+  limiter({
+    windowMs: 60 * MINUTE,
+    limit: 30,
+    key: (req) => `${ipKeyGenerator(req.ip ?? '')}|${String(req.body?.visitorId ?? '').slice(0, 64)}`,
+  }),
+];
+
 export const eventLimit = limiter({ windowMs: 15 * MINUTE, limit: 600 });

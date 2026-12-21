@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { optionalAuth, requireAuth } from '../../middleware/auth.middleware';
+import { contactLimits } from '../../middleware/rateLimit';
 import { create, generateDraft, getById, getContact, listMine, remove, search, setAvailability, update } from './listing.controller';
 import { report } from '../reports/report.controller';
 
@@ -10,7 +11,7 @@ export const listingRouter = Router();
 listingRouter.get('/', search);
 listingRouter.get('/mine', requireAuth, listMine);
 listingRouter.get('/:id', getById);
-listingRouter.post('/:id/contact', optionalAuth, getContact);
+listingRouter.post('/:id/contact', contactLimits, optionalAuth, getContact);
 listingRouter.post('/:id/report', optionalAuth, report);
 
 // Authenticated.

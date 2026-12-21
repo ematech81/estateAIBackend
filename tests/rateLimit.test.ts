@@ -2,6 +2,8 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { rateLimitSettings } from '../src/middleware/rateLimit';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
+import { Property } from '../src/models/Property';
+import { User } from '../src/models/User';
 
 const app = createApp();
 
@@ -41,6 +43,28 @@ describe('rate limits', () => {
     for (let i = 0; i < 12; i++) {
       expect((await login('busy@example.com', 'supersecret123')).status).toBe(200);
     }
+  });
+
+  it('limits how many agent contacts one visitor can reveal', async () => {
+    await register('owner@example.com');
+    const owner = await User.findOne({ email: 'owner@example.com' });
+    const listing = await Property.create({
+      createdBy: owner!._id,
+      title: 'Flat in Yaba',
+      description: 'A two bedroom flat in Yaba.',
+      listingType: 'rent',
+      propertyType: 'apartment',
+      status: 'active',
+      price: { amount: 500000, currency: 'NGN', period: 'yearly' },
+      location: { country: 'Nigeria', city: 'Lagos' },
+    });
+    const reveal = (visitorId: string) =>
+      request(app).post(`/api/listings/${listing._id}/contact`).send({ visitorId });
+
+    for (let i = 0; i < 30; i++) expect((await reveal('visitor-aaaa')).status).toBe(200);
+    expect((await reveal('visitor-aaaa')).status).toBe(429);
+    // Someone else on the same network is not blocked.
+    expect((await reveal('visitor-bbbb')).status).toBe(200);
   });
 
   it('limits password-reset emails per address', async () => {
