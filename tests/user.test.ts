@@ -303,3 +303,38 @@ describe('GET /api/listings?agentId=', () => {
     expect(res.body.total).toBe(1);
   });
 });
+
+describe('sessions', () => {
+  async function signUp() {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: 'session@example.com', password: 'supersecret123', name: 'Session User', role: 'agent' });
+    return res.body.token as string;
+  }
+  const me = (token: string) => request(app).get('/api/users/me').set('Authorization', `Bearer ${token}`);
+
+  it('changing the password ends older tokens and returns a working one with the same expiry', async () => {
+    const oldToken = await signUp();
+
+    const res = await request(app)
+      .patch('/api/users/me/password')
+      .set('Authorization', `Bearer ${oldToken}`)
+      .send({ currentPassword: 'supersecret123', newPassword: 'evenmoresecret456' });
+
+    expect(res.status).toBe(200);
+    expect((await me(oldToken)).status).toBe(401);
+    expect((await me(res.body.token)).status).toBe(200);
+    const exp = (t: string) => JSON.parse(Buffer.from(t.split('.')[1], 'base64').toString()).exp;
+    expect(exp(res.body.token)).toBe(exp(oldToken));
+  });
+
+  it('takes admin rights from the database, not from the token', async () => {
+    const token = await signUp();
+    const overview = () => request(app).get('/api/admin/overview').set('Authorization', `Bearer ${token}`);
+
+    await User.updateOne({ email: 'session@example.com' }, { role: 'admin' });
+    expect((await overview()).status).toBe(200);
+    await User.updateOne({ email: 'session@example.com' }, { role: 'agent' });
+    expect((await overview()).status).toBe(403);
+  });
+});

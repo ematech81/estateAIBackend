@@ -29,7 +29,9 @@ export async function changePassword(id: string, input: ChangePasswordInput) {
     throw ApiError.unauthorized('Current password is incorrect');
   }
   user.hashedPassword = await bcrypt.hash(input.newPassword, SALT_ROUNDS);
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
   await user.save();
+  return user;
 }
 
 // findOneAndDelete (not findByIdAndDelete's underlying deleteOne-by-filter

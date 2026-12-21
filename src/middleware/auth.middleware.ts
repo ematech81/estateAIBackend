@@ -7,6 +7,8 @@ import { User, UserRole } from '../models/User';
 export interface AuthTokenPayload {
   sub: string; // user id
   role: UserRole;
+  tv?: number; // User.tokenVersion when issued; absent on older tokens
+  exp?: number;
 }
 
 declare global {
@@ -32,16 +34,21 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
     throw ApiError.unauthorized('Invalid or expired token');
   }
 
-  // A JWT stays valid until it expires, so a suspension has to be checked
-  // against the database — otherwise a suspended account would keep working
-  // for up to a week. One indexed lookup per authenticated request.
-  User.exists({ _id: payload.sub, suspended: true })
-    .then((suspended) => {
-      if (suspended) {
+  // A JWT stays valid until it expires, so suspension, a changed password and
+  // the current role are checked against the database — one indexed lookup
+  // per authenticated request.
+  User.findById(payload.sub)
+    .select('suspended role tokenVersion')
+    .then((user) => {
+      if (!user || (payload.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+        next(ApiError.unauthorized('Your session has ended. Please log in again.'));
+        return;
+      }
+      if (user.suspended) {
         next(ApiError.forbidden('Your account has been suspended. Contact EstateAI support.'));
         return;
       }
-      req.user = payload;
+      req.user = { ...payload, role: user.role };
       next();
     })
     .catch(next);
@@ -58,7 +65,7 @@ export function requireVerifiedEmail(req: Request, _res: Response, next: NextFun
 }
 
 // Always used after requireAuth (which populates req.user from the JWT) —
-// checks the role already on the token rather than re-querying the user.
+// checks the role requireAuth has just read from the database.
 // There's no self-serve way to become an admin; role is only ever set via
 // scripts/promoteToAdmin.ts.
 export function requireAdmin(req: Request, _res: Response, next: NextFunction): void {

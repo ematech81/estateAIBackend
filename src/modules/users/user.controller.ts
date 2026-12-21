@@ -10,6 +10,7 @@ import {
   listPublicAgents,
   updateUser,
 } from './user.service';
+import { issueToken } from '../auth/auth.service';
 import { changePasswordSchema, listAgentsSchema, updateProfileSchema } from './user.validation';
 
 export const me = asyncHandler(async (req: Request, res: Response) => {
@@ -28,8 +29,10 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
 export const updatePassword = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw ApiError.unauthorized();
   const input = changePasswordSchema.parse(req.body);
-  await changePassword(req.user.sub, input);
-  res.status(200).json({ message: 'Password updated' });
+  const user = await changePassword(req.user.sub, input);
+  // Older tokens stop working, so this device gets a replacement.
+  const token = issueToken(user, { expiresAt: req.user.exp });
+  res.status(200).json({ message: 'Password updated', token });
 });
 
 export const deleteMe = asyncHandler(async (req: Request, res: Response) => {

@@ -29,6 +29,8 @@ export interface IUser extends Document {
   // foundation-only with no real flow behind it). This one has a real,
   // working flow: see modules/auth's verify-email / resend-verification.
   emailVerified: boolean;
+  // Login tokens carry this number; raising it signs out every older token.
+  tokenVersion?: number;
   // Subscription state. planTier is "what they most recently purchased" —
   // it's never proactively reverted on expiry (no cron sweep); every
   // consumer calls plan.service.ts's getEffectivePlanTier(), which treats
@@ -67,6 +69,7 @@ const userSchema = new Schema<IUser>(
       default: 'unverified',
     },
     emailVerified: { type: Boolean, default: false },
+    tokenVersion: { type: Number, default: 0 },
     planTier: { type: String, enum: ['free', 'basic', 'premium'], default: 'free' },
     planExpiresAt: { type: Date },
     emailMarketingOptIn: { type: Boolean, default: false },

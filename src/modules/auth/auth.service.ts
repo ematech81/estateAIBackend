@@ -23,12 +23,16 @@ function hashToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
 
-function issueToken(userId: string, role: string, rememberMe = false): string {
+// expiresAt (a JWT `exp`) replaces a token without extending the session.
+export function issueToken(user: IUser, { rememberMe = false, expiresAt }: { rememberMe?: boolean; expiresAt?: number } = {}): string {
+  const claims = { sub: user._id.toString(), role: user.role, tv: user.tokenVersion ?? 0 };
+  if (expiresAt) {
+    return jwt.sign({ ...claims, exp: expiresAt }, env.JWT_SECRET);
+  }
   // @types/jsonwebtoken narrows `expiresIn` to a template-literal union
-  // (e.g. "7d") rather than plain `string`; env vars are always strings, so
-  // the cast is safe here and keeps the env schema simple.
+  // rather than plain `string`, hence the cast.
   const options: jwt.SignOptions = { expiresIn: (rememberMe ? '30d' : env.JWT_EXPIRES_IN) as jwt.SignOptions['expiresIn'] };
-  return jwt.sign({ sub: userId, role }, env.JWT_SECRET, options);
+  return jwt.sign(claims, env.JWT_SECRET, options);
 }
 
 // Random code that always mixes letters and digits (e.g. "K7M2QX") — a
@@ -110,7 +114,7 @@ export async function registerUser(input: RegisterInput) {
   // nothing to create because of a transient email-provider issue.
   await issueAndSendVerificationOtp(user, { enforceCooldown: false });
 
-  const token = issueToken(user._id.toString(), user.role);
+  const token = issueToken(user);
   return { token, user };
 }
 
@@ -201,6 +205,7 @@ export async function resetPassword(rawToken: string, newPassword: string): Prom
   }
 
   user.hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
   await user.save();
   // One-time use — burn the token the moment it's redeemed, successfully
   // or not (a raw token that briefly failed for an unrelated reason
@@ -223,6 +228,6 @@ export async function loginUser(input: LoginInput) {
     throw ApiError.forbidden('Your account has been suspended. Contact EstateAI support.');
   }
 
-  const token = issueToken(user._id.toString(), user.role, input.rememberMe);
+  const token = issueToken(user, { rememberMe: input.rememberMe });
   return { token, user };
 }
