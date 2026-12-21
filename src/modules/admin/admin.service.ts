@@ -506,6 +506,7 @@ export async function reviewListing(adminId: string, listingId: string, { action
     listing.needsReview = false;
     listing.rejectionReason = undefined;
     listing.approvedAt ??= new Date();
+    listing.approvalNoticePending = true;
   } else {
     listing.status = 'rejected';
     listing.rejectionReason = reason;

@@ -9,6 +9,7 @@ import {
   deleteListing,
   getListingById,
   getListingContact,
+  dismissApprovalNotice,
   getMyListings,
   searchListings,
   setListingAvailability,
@@ -68,6 +69,12 @@ export const listMine = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw ApiError.unauthorized();
   const listings = await getMyListings(req.user.sub);
   res.status(200).json({ listings });
+});
+
+export const dismissApproval = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized();
+  await dismissApprovalNotice(req.user.sub, req.params.id);
+  res.status(204).end();
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {

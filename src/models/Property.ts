@@ -79,6 +79,8 @@ export interface IProperty extends Document {
   // When it was first approved; new-listing emails go out only that once.
   approvedAt?: Date;
   rejectionReason?: string;
+  // Set on approval, cleared when the owner closes the dashboard message.
+  approvalNoticePending?: boolean;
   price: IPropertyPrice;
   fees?: IPropertyFees;
   location: IPropertyLocation;
@@ -166,6 +168,7 @@ const propertySchema = new Schema<IProperty>(
     submittedAt: { type: Date },
     approvedAt: { type: Date },
     rejectionReason: { type: String, trim: true },
+    approvalNoticePending: { type: Boolean },
     price: { type: priceSchema, required: true },
     fees: { type: feesSchema },
     location: { type: locationSchema, required: true },

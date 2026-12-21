@@ -82,6 +82,22 @@ export async function createListing(userId: string, input: CreateListingInput) {
   return listing;
 }
 
+// Closing the "your listing was approved" message. updatedAt is left alone:
+// it tells an admin whether the listing changed while being reviewed.
+export async function dismissApprovalNotice(userId: string, listingId: string) {
+  if (!isValidObjectId(listingId)) {
+    throw ApiError.notFound('Listing not found');
+  }
+  const result = await Property.updateOne(
+    { _id: listingId, createdBy: userId },
+    { approvalNoticePending: false },
+    { timestamps: false },
+  );
+  if (!result.matchedCount) {
+    throw ApiError.notFound('Listing not found');
+  }
+}
+
 export async function getMyListings(userId: string) {
   return Property.find({ createdBy: userId }).sort({ createdAt: -1 });
 }
