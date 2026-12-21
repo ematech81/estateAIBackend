@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { optionalAuth, requireAuth } from '../../middleware/auth.middleware';
 import { contactLimits } from '../../middleware/rateLimit';
-import { create, generateDraft, getById, getContact, listMine, remove, search, setAvailability, update } from './listing.controller';
+import { create, dismissApproval, generateDraft, getById, getContact, listMine, remove, search, setAvailability, update } from './listing.controller';
 import { report } from '../reports/report.controller';
 
 export const listingRouter = Router();
@@ -18,5 +18,6 @@ listingRouter.post('/:id/report', optionalAuth, report);
 listingRouter.post('/draft', requireAuth, generateDraft);
 listingRouter.post('/', requireAuth, create);
 listingRouter.patch('/:id', requireAuth, update);
+listingRouter.post('/:id/dismiss-approval', requireAuth, dismissApproval);
 listingRouter.delete('/:id', requireAuth, remove);
 listingRouter.patch('/:id/availability', requireAuth, setAvailability);

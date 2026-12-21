@@ -3,13 +3,32 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiError } from '../../utils/ApiError';
 import { env } from '../../config/env';
 import { initiateCheckoutSchema } from './payment.validation';
-import { handleChargeSuccess, initiateCheckout, verifyKorapaySignature } from './payment.service';
+import {
+  cancelPlan,
+  getPaymentStatus,
+  handleChargeSuccess,
+  initiateCheckout,
+  verifyKorapaySignature,
+} from './payment.service';
+import { toPublicUser } from '../../models/User';
 
 export const checkout = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw ApiError.unauthorized();
   const input = initiateCheckoutSchema.parse(req.body);
   const result = await initiateCheckout(req.user.sub, input.plan);
   res.status(200).json(result);
+});
+
+export const paymentStatus = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized();
+  const result = await getPaymentStatus(req.user.sub, req.params.reference);
+  res.status(200).json(result);
+});
+
+export const cancel = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized();
+  const user = await cancelPlan(req.user.sub);
+  res.status(200).json({ user: toPublicUser(user) });
 });
 
 // Public — server-to-server from the shared korapay-webhook-router, never
@@ -33,7 +52,7 @@ export const korapayWebhook = asyncHandler(async (req: Request, res: Response) =
   // here are fast (a couple of indexed lookups), so awaiting inline is
   // fine; nothing here calls out to another slow third party.
   if (req.body?.event === 'charge.success' && req.body?.data?.status === 'success') {
-    await handleChargeSuccess(req.body.data.reference);
+    await handleChargeSuccess(req.body.data.reference, req.body.data);
   }
 
   res.status(200).json({ ok: true });

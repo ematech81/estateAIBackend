@@ -1,3 +1,4 @@
+import { Property } from '../src/models/Property';
 import { autoApprove } from './helpers/autoApprove';
 import request from 'supertest';
 import { createApp } from '../src/app';
@@ -318,5 +319,26 @@ describe('activity log', () => {
 
     const res = await get('/activity', admin.token);
     expect(res.body.actions.map((x: { type: string }) => x.type)).toEqual(['blog.delete', 'blog.create']);
+  });
+});
+
+describe('approval message', () => {
+  it('is raised on approval and can only be closed by the owner', async () => {
+    const admin = await registerAdmin();
+    const owner = await register('owner@example.com');
+    const other = await register('other@example.com');
+    const id = await createListing(owner.token);
+    await Property.updateOne({ _id: id }, { status: 'pending_review' });
+    const seen = (await Property.findById(id))!.updatedAt.toISOString();
+
+    const approved = await patch(`/listings/${id}/review`, admin.token, { action: 'approve', seenUpdatedAt: seen });
+    expect(approved.status).toBe(200);
+    expect((await Property.findById(id))!.approvalNoticePending).toBe(true);
+
+    const dismiss = (token: string) =>
+      request(app).post(`/api/listings/${id}/dismiss-approval`).set('Authorization', `Bearer ${token}`);
+    expect((await dismiss(other.token)).status).toBe(404);
+    expect((await dismiss(owner.token)).status).toBe(204);
+    expect((await Property.findById(id))!.approvalNoticePending).toBe(false);
   });
 });
