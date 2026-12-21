@@ -2,8 +2,8 @@ import crypto from 'crypto';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 import { PLANS, PayablePlan } from '../../config/plans';
-import { User } from '../../models/User';
-import { Payment } from '../../models/Payment';
+import { IUser, User } from '../../models/User';
+import { IPayment, Payment } from '../../models/Payment';
 import { sendNewListingEmail } from '../../services/email/email.service';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
 
@@ -13,6 +13,16 @@ import { getEffectivePlanTier } from '../../services/plans/plan.service';
 const REFERENCE_PREFIX = 'EST';
 
 const KORAPAY_INITIALIZE_URL = 'https://api.korapay.com/merchant/api/v1/charges/initialize';
+const KORAPAY_CHARGE_URL = 'https://api.korapay.com/merchant/api/v1/charges';
+const KORAPAY_TIMEOUT_MS = 10_000;
+
+// The parts of a KoraPay charge that decide whether a plan gets activated.
+// The query endpoint returns amounts as strings ("5000.00"), webhooks as numbers.
+export interface KorapayCharge {
+  status?: string;
+  amount?: number | string;
+  currency?: string;
+}
 
 // Confirmed against developers.korapay.com/docs/checkout-redirect: POST,
 // Bearer {secret key}, response is { data: { reference, checkout_url } }.
@@ -30,7 +40,7 @@ interface KorapayInitializeResponse {
 export async function initiateCheckout(
   userId: string,
   plan: PayablePlan,
-): Promise<{ checkoutUrl: string }> {
+): Promise<{ checkoutUrl: string; reference: string }> {
   if (!env.KORAPAY_SECRET_KEY) {
     throw new ApiError(500, 'Payments are not configured on the server yet');
   }
@@ -88,7 +98,7 @@ export async function initiateCheckout(
   payment.checkoutUrl = body.data.checkout_url;
   await payment.save();
 
-  return { checkoutUrl: body.data.checkout_url };
+  return { checkoutUrl: body.data.checkout_url, reference };
 }
 
 // Confirmed against developers.korapay.com/docs/webhooks: HMAC-SHA256 of
@@ -121,7 +131,7 @@ export function verifyKorapaySignature(
 // event can arrive more than once. Re-processing an already-'success'
 // Payment is a safe no-op — it never re-extends planExpiresAt or
 // double-sends anything.
-export async function handleChargeSuccess(reference: string): Promise<void> {
+export async function handleChargeSuccess(reference: string, charge: KorapayCharge): Promise<void> {
   const payment = await Payment.findOne({ checkoutReference: reference });
   if (!payment) {
     console.warn('KoraPay webhook for unknown reference (not this app\'s or already deleted):', reference);
@@ -130,17 +140,89 @@ export async function handleChargeSuccess(reference: string): Promise<void> {
   if (payment.status === 'success') {
     return; // already processed — duplicate delivery, not an error
   }
+  if (!paysInFull(payment, charge)) {
+    console.error('KoraPay charge does not match the expected amount or currency:', reference);
+    return;
+  }
+
+  await activatePlan(payment);
+}
+
+function paysInFull(payment: IPayment, charge: KorapayCharge): boolean {
+  return charge.currency === payment.currency && Number(charge.amount) >= payment.amount;
+}
+
+// The plan is set before the payment is marked 'success', so a failure in
+// between is repaired by the next webhook retry or status check. Running it
+// twice is harmless: the expiry is set, never added to.
+async function activatePlan(payment: IPayment): Promise<void> {
+  const user = await User.findById(payment.user);
+  if (user) {
+    const plan = PLANS[payment.plan];
+    user.planTier = payment.plan;
+    user.planExpiresAt = new Date(Date.now() + (plan.durationDays as number) * 24 * 60 * 60 * 1000);
+    await user.save();
+  }
 
   payment.status = 'success';
   await payment.save();
+}
 
-  const user = await User.findById(payment.user);
-  if (!user) return; // account deleted between checkout and webhook — nothing to activate
+async function fetchKorapayCharge(reference: string): Promise<KorapayCharge | null> {
+  if (!env.KORAPAY_SECRET_KEY) return null;
+  try {
+    const res = await fetch(`${KORAPAY_CHARGE_URL}/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${env.KORAPAY_SECRET_KEY}` },
+      signal: AbortSignal.timeout(KORAPAY_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: KorapayCharge };
+    return body.data ?? null;
+  } catch (err) {
+    console.error('KoraPay charge lookup failed:', err);
+    return null;
+  }
+}
 
-  const plan = PLANS[payment.plan];
-  user.planTier = payment.plan;
-  user.planExpiresAt = new Date(Date.now() + (plan.durationDays as number) * 24 * 60 * 60 * 1000);
+// Called when the buyer comes back from checkout. If the webhook hasn't
+// arrived, KoraPay is asked directly, so a lost webhook can't leave a paid
+// user on the free plan. Only the buyer can look up their own reference.
+export async function getPaymentStatus(
+  userId: string,
+  reference: string,
+): Promise<{ status: 'pending' | 'success' | 'failed'; plan: PayablePlan }> {
+  const payment = await Payment.findOne({ checkoutReference: reference, user: userId });
+  if (!payment) {
+    throw ApiError.notFound('Payment not found');
+  }
+
+  if (payment.status === 'pending') {
+    const charge = await fetchKorapayCharge(reference);
+    if (charge?.status === 'success' && paysInFull(payment, charge)) {
+      await activatePlan(payment);
+    } else if (charge?.status === 'failed') {
+      return { status: 'failed', plan: payment.plan };
+    }
+  }
+
+  return { status: payment.status, plan: payment.plan };
+}
+
+// Plans are one-time passes, so there is no billing to stop: cancelling just
+// ends the current pass now. Payment history is kept.
+export async function cancelPlan(userId: string): Promise<IUser> {
+  const user = await User.findById(userId);
+  if (!user) {
+    throw ApiError.unauthorized();
+  }
+  if (getEffectivePlanTier(user) === 'free') {
+    throw ApiError.badRequest('You have no active plan to cancel');
+  }
+
+  user.planTier = 'free';
+  user.planExpiresAt = undefined;
   await user.save();
+  return user;
 }
 
 // Fire-and-forget from listing.service.ts's createListing — a Premium

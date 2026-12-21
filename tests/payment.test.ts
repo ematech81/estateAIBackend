@@ -4,6 +4,7 @@ import { createApp } from '../src/app';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
 import { User } from '../src/models/User';
 import { Payment } from '../src/models/Payment';
+import { env } from '../src/config/env';
 import { handleChargeSuccess, verifyKorapaySignature } from '../src/modules/payments/payment.service';
 
 const app = createApp();
@@ -29,6 +30,9 @@ async function registerAndLogin(email = 'agent@example.com') {
   });
   return { token: res.body.token as string, userId: res.body.user.id as string };
 }
+
+const paid = (amount: number) => ({ status: 'success', amount, currency: 'NGN' });
+const PRICE: Record<string, number> = { 'EST-test-ref-1': 15000, 'EST-test-ref-2': 5000, 'EST-does-not-exist': 5000 };
 
 describe('verifyKorapaySignature', () => {
   const secret = 'test-korapay-secret';
@@ -71,7 +75,7 @@ describe('handleChargeSuccess', () => {
     });
 
     const before = Date.now();
-    await handleChargeSuccess('EST-test-ref-1');
+    await handleChargeSuccess('EST-test-ref-1', paid(PRICE['EST-test-ref-1']));
 
     const user = await User.findById(userId);
     expect(user!.planTier).toBe('premium');
@@ -93,18 +97,18 @@ describe('handleChargeSuccess', () => {
       status: 'pending',
     });
 
-    await handleChargeSuccess('EST-test-ref-2');
+    await handleChargeSuccess('EST-test-ref-2', paid(PRICE['EST-test-ref-2']));
     const firstExpiry = (await User.findById(userId))!.planExpiresAt!.getTime();
 
     // Simulate the router's retry delivering the same webhook again.
-    await handleChargeSuccess('EST-test-ref-2');
+    await handleChargeSuccess('EST-test-ref-2', paid(PRICE['EST-test-ref-2']));
     const secondExpiry = (await User.findById(userId))!.planExpiresAt!.getTime();
 
     expect(secondExpiry).toBe(firstExpiry);
   });
 
   it('is a silent no-op for a reference that does not exist', async () => {
-    await expect(handleChargeSuccess('EST-does-not-exist')).resolves.toBeUndefined();
+    await expect(handleChargeSuccess('EST-does-not-exist', paid(PRICE['EST-does-not-exist']))).resolves.toBeUndefined();
   });
 });
 
@@ -152,5 +156,106 @@ describe('POST /api/webhooks/korapay', () => {
     // message is the signature one, not requireAuth's.
     const res = await request(app).post('/api/webhooks/korapay').send({});
     expect(res.body.message).toMatch(/signature/i);
+  });
+});
+
+async function pendingPayment(userId: string, reference: string) {
+  await Payment.create({
+    user: userId,
+    plan: 'basic',
+    amount: 5000,
+    currency: 'NGN',
+    checkoutReference: reference,
+    status: 'pending',
+  });
+}
+
+describe('amount and currency check', () => {
+  it.each([
+    ['too little', { status: 'success', amount: 100, currency: 'NGN' }],
+    ['the wrong currency', { status: 'success', amount: 5000, currency: 'USD' }],
+  ])('does not activate when the charge is %s', async (_label, charge) => {
+    const { userId } = await registerAndLogin();
+    await pendingPayment(userId, 'EST-bad');
+
+    await handleChargeSuccess('EST-bad', charge);
+
+    expect((await User.findById(userId))!.planTier).toBe('free');
+    expect((await Payment.findOne({ checkoutReference: 'EST-bad' }))!.status).toBe('pending');
+  });
+});
+
+describe('GET /api/payments/:reference', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    env.KORAPAY_SECRET_KEY = '';
+  });
+
+  function korapayAnswers(data: object) {
+    env.KORAPAY_SECRET_KEY = 'sk_test_fake';
+    const mock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ data }) });
+    global.fetch = mock as unknown as typeof fetch;
+    return mock;
+  }
+
+  const check = (token: string, reference: string) =>
+    request(app).get(`/api/payments/${reference}`).set('Authorization', `Bearer ${token}`);
+
+  it('activates a pending payment that KoraPay says was paid', async () => {
+    const { token, userId } = await registerAndLogin();
+    await pendingPayment(userId, 'EST-lost-webhook');
+    korapayAnswers({ status: 'success', amount: '5000.00', currency: 'NGN' });
+
+    const res = await check(token, 'EST-lost-webhook');
+
+    expect(res.body).toEqual({ status: 'success', plan: 'basic' });
+    expect((await User.findById(userId))!.planTier).toBe('basic');
+  });
+
+  it('stays pending while KoraPay has not been paid', async () => {
+    const { token, userId } = await registerAndLogin();
+    await pendingPayment(userId, 'EST-unpaid');
+    korapayAnswers({ status: 'processing', amount: '5000.00', currency: 'NGN' });
+
+    const res = await check(token, 'EST-unpaid');
+
+    expect(res.body.status).toBe('pending');
+    expect((await User.findById(userId))!.planTier).toBe('free');
+  });
+
+  it("never reveals or activates someone else's payment", async () => {
+    const owner = await registerAndLogin();
+    const other = await registerAndLogin('other@example.com');
+    await pendingPayment(owner.userId, 'EST-private');
+    const mock = korapayAnswers({ status: 'success', amount: '5000.00', currency: 'NGN' });
+
+    const res = await check(other.token, 'EST-private');
+
+    expect(res.status).toBe(404);
+    expect(mock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/payments/cancel', () => {
+  const cancel = (token: string) =>
+    request(app).post('/api/payments/cancel').set('Authorization', `Bearer ${token}`);
+
+  it('ends the active plan, and a repeated webhook does not bring it back', async () => {
+    const { token, userId } = await registerAndLogin();
+    await pendingPayment(userId, 'EST-cancel');
+    await handleChargeSuccess('EST-cancel', paid(5000));
+
+    const res = await cancel(token);
+
+    expect(res.status).toBe(200);
+    expect(res.body.user.planTier).toBe('free');
+    await handleChargeSuccess('EST-cancel', paid(5000));
+    expect((await User.findById(userId))!.planTier).toBe('free');
+  });
+
+  it('refuses when there is no active plan', async () => {
+    const { token } = await registerAndLogin();
+    expect((await cancel(token)).status).toBe(400);
   });
 });
