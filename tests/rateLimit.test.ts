@@ -72,4 +72,17 @@ describe('rate limits', () => {
     for (let i = 0; i < 3; i++) expect((await ask()).status).toBe(200);
     expect((await ask()).status).toBe(429);
   });
+
+  it('allows 20 AI drafts per account per day', async () => {
+    const token = (await register('drafter@example.com')).body.token as string;
+    await User.updateMany({}, { emailVerified: true });
+    // Too short to reach the AI, but it still counts against the allowance.
+    const draft = () =>
+      request(app).post('/api/listings/draft').set('Authorization', `Bearer ${token}`).send({ text: 'short' });
+
+    for (let i = 0; i < 20; i++) expect((await draft()).status).toBe(400);
+    const blocked = await draft();
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.message).toMatch(/20 AI drafts/);
+  });
 });

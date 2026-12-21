@@ -3,8 +3,15 @@ import { normalizeCurrency } from '../../utils/currency';
 
 export const MAX_PHOTOS = 5;
 
+// Each draft is a paid AI call, so the input is capped. The web and mobile
+// text boxes use the same number.
+export const MAX_DRAFT_TEXT = 4000;
+
 export const draftRequestSchema = z.object({
-  text: z.string().min(10, 'Description is too short to extract anything useful from'),
+  text: z
+    .string()
+    .min(10, 'Description is too short to extract anything useful from')
+    .max(MAX_DRAFT_TEXT, `Keep the description under ${MAX_DRAFT_TEXT} characters`),
 });
 export type DraftRequestInput = z.infer<typeof draftRequestSchema>;
 

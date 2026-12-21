@@ -63,15 +63,15 @@ describe('OpenAIProvider', () => {
 
   it('rejects output that does not match the draft schema, even if it is valid JSON', async () => {
     respondWith(JSON.stringify({ ...draft, listingType: 'castle' }));
-    await expect(new OpenAIProvider('sk-test').extractListingDraft('x'.repeat(20))).rejects.toThrow();
+    await expect(new OpenAIProvider('sk-test').extractListingDraft('x'.repeat(20))).rejects.toMatchObject({ statusCode: 502 });
   });
 
   it('rejects non-JSON output and empty output', async () => {
     respondWith('Sure! Here is your listing…');
-    await expect(new OpenAIProvider('sk-test').extractListingDraft('x'.repeat(20))).rejects.toThrow(/invalid JSON/);
+    await expect(new OpenAIProvider('sk-test').extractListingDraft('x'.repeat(20))).rejects.toMatchObject({ statusCode: 502, message: expect.stringMatching(/couldn't read/) });
 
     respondWith(null);
-    await expect(new OpenAIProvider('sk-test').extractListingDraft('x'.repeat(20))).rejects.toThrow(/no text/);
+    await expect(new OpenAIProvider('sk-test').extractListingDraft('x'.repeat(20))).rejects.toMatchObject({ statusCode: 502 });
   });
 
   it('turns an OpenAI failure (e.g. no credit) into a safe 502 without leaking the details', async () => {

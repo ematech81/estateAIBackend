@@ -14,10 +14,11 @@ interface LimitOptions {
   // Defaults to the caller's IP address.
   key?: (req: Request) => string;
   failuresOnly?: boolean;
+  message?: string;
 }
 
 // Counts are held in memory: they reset on deploy and are per server instance.
-function limiter({ windowMs, limit, key, failuresOnly }: LimitOptions): RequestHandler {
+function limiter({ windowMs, limit, key, failuresOnly, message }: LimitOptions): RequestHandler {
   return rateLimit({
     windowMs,
     limit,
@@ -29,7 +30,7 @@ function limiter({ windowMs, limit, key, failuresOnly }: LimitOptions): RequestH
     handler: (_req, res) => {
       res.status(429).json({
         error: 'TooManyRequests',
-        message: 'Too many attempts. Please wait a few minutes and try again.',
+        message: message ?? 'Too many attempts. Please wait a few minutes and try again.',
       });
     },
   });
@@ -75,5 +76,13 @@ export const contactLimits = [
     key: (req) => `${ipKeyGenerator(req.ip ?? '')}|${String(req.body?.visitorId ?? '').slice(0, 64)}`,
   }),
 ];
+
+// A daily allowance per account for AI drafts.
+export const draftLimit = limiter({
+  windowMs: 24 * 60 * MINUTE,
+  limit: 20,
+  key: userOf,
+  message: "You've used today's 20 AI drafts. You can still fill in the form yourself.",
+});
 
 export const eventLimit = limiter({ windowMs: 15 * MINUTE, limit: 600 });

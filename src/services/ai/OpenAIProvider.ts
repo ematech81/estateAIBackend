@@ -30,6 +30,10 @@ Rules (do not break these):
   "specifications": { "bedrooms": number | null, "bathrooms": number | null, "sizeSqm": number | null, "amenities": string[] }
 }`;
 
+const TIMEOUT_MS = 30_000;
+const UNAVAILABLE = 'The AI assistant is temporarily unavailable. Please try again, or fill the form in yourself.';
+const UNREADABLE = "The AI couldn't read that description. Please try again, or fill the form in yourself.";
+
 interface ChatCompletionResponse {
   choices?: { message?: { content?: string | null }; finish_reason?: string }[];
 }
@@ -54,6 +58,7 @@ export class OpenAIProvider implements AIProvider {
     try {
       res = await fetch(OPENAI_CHAT_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
           model: this.model,
@@ -69,8 +74,8 @@ export class OpenAIProvider implements AIProvider {
         }),
       });
     } catch (err) {
-      console.error('OpenAI request failed (network):', err);
-      throw new ApiError(502, 'The AI assistant is temporarily unavailable. Please try again, or fill the form in yourself.');
+      console.error('OpenAI request failed (network or timeout):', err);
+      throw new ApiError(502, UNAVAILABLE);
     }
 
     if (!res.ok) {
@@ -78,24 +83,23 @@ export class OpenAIProvider implements AIProvider {
       // for the server logs only — never echoed to the client.
       const detail = await res.text().catch(() => '');
       console.error(`OpenAI request failed (${res.status}): ${detail}`);
-      throw new ApiError(502, 'The AI assistant is temporarily unavailable. Please try again, or fill the form in yourself.');
+      throw new ApiError(502, UNAVAILABLE);
     }
 
-    const body = (await res.json()) as ChatCompletionResponse;
-    const content = body.choices?.[0]?.message?.content;
-    if (!content) {
-      throw new Error('AI provider returned no text content');
-    }
-
-    let parsedJson: unknown;
+    // Anything wrong with the reply itself (cut off, empty, not JSON, wrong
+    // shape) gets the same friendly message; the detail stays in the logs.
     try {
-      parsedJson = JSON.parse(content);
-    } catch {
-      throw new Error('AI provider returned invalid JSON');
+      const body = (await res.json()) as ChatCompletionResponse;
+      const content = body.choices?.[0]?.message?.content;
+      if (!content) {
+        throw new Error('AI provider returned no text content');
+      }
+      // Deterministic re-validation of the AI's own output shape — the model's
+      // claim of "I followed the schema" is never trusted on its own.
+      return listingDraftSchema.parse(JSON.parse(content));
+    } catch (err) {
+      console.error('OpenAI returned an unusable draft:', err);
+      throw new ApiError(502, UNREADABLE);
     }
-
-    // Deterministic re-validation of the AI's own output shape — the model's
-    // claim of "I followed the schema" is never trusted on its own.
-    return listingDraftSchema.parse(parsedJson);
   }
 }

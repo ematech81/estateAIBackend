@@ -52,6 +52,26 @@ const fakeDraft: ListingDraft = {
 };
 
 describe('POST /api/listings/draft', () => {
+  it('needs a verified email', async () => {
+    const token = await registerAndLogin();
+    const res = await request(app)
+      .post('/api/listings/draft')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'a'.repeat(20) });
+    expect(res.status).toBe(403);
+    expect(res.body.message).toMatch(/verify your email/i);
+  });
+
+  it('rejects an over-long description', async () => {
+    const token = await registerAndLogin();
+    await User.updateMany({}, { emailVerified: true });
+    const res = await request(app)
+      .post('/api/listings/draft')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'a'.repeat(4001) });
+    expect(res.status).toBe(400);
+  });
+
   it('requires auth', async () => {
     const res = await request(app).post('/api/listings/draft').send({ text: 'a'.repeat(20) });
     expect(res.status).toBe(401);
@@ -64,6 +84,7 @@ describe('POST /api/listings/draft', () => {
     setAIProvider(mockProvider);
 
     const token = await registerAndLogin();
+    await User.updateMany({}, { emailVerified: true });
     const res = await request(app)
       .post('/api/listings/draft')
       .set('Authorization', `Bearer ${token}`)
@@ -76,6 +97,7 @@ describe('POST /api/listings/draft', () => {
 
   it('rejects text that is too short to be worth extracting', async () => {
     const token = await registerAndLogin();
+    await User.updateMany({}, { emailVerified: true });
     const res = await request(app)
       .post('/api/listings/draft')
       .set('Authorization', `Bearer ${token}`)
@@ -699,6 +721,7 @@ describe('PATCH /api/listings/:id/availability', () => {
 describe('Currency spelling', () => {
   it('stores "naira" and the naira sign as NGN, in drafts and listings', async () => {
     const token = await registerAndLogin();
+    await User.updateMany({}, { emailVerified: true });
     setAIProvider({ extractListingDraft: async () => ({ ...fakeDraft, price: { ...fakeDraft.price, currency: 'naira' } }) });
     const auth = { Authorization: `Bearer ${token}` };
     const draft = await request(app).post('/api/listings/draft').set(auth).send({ text: 'a'.repeat(20) });

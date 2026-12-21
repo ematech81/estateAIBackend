@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { optionalAuth, requireAuth } from '../../middleware/auth.middleware';
-import { contactLimits } from '../../middleware/rateLimit';
+import { optionalAuth, requireAuth, requireVerifiedEmail } from '../../middleware/auth.middleware';
+import { contactLimits, draftLimit } from '../../middleware/rateLimit';
 import { create, dismissApproval, generateDraft, getById, getContact, listMine, remove, search, setAvailability, update } from './listing.controller';
 import { report } from '../reports/report.controller';
 
@@ -15,7 +15,7 @@ listingRouter.post('/:id/contact', contactLimits, optionalAuth, getContact);
 listingRouter.post('/:id/report', optionalAuth, report);
 
 // Authenticated.
-listingRouter.post('/draft', requireAuth, generateDraft);
+listingRouter.post('/draft', requireAuth, requireVerifiedEmail, draftLimit, generateDraft);
 listingRouter.post('/', requireAuth, create);
 listingRouter.patch('/:id', requireAuth, update);
 listingRouter.post('/:id/dismiss-approval', requireAuth, dismissApproval);

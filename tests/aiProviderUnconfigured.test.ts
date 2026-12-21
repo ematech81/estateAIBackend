@@ -1,3 +1,4 @@
+import { User } from '../src/models/User';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
@@ -36,6 +37,7 @@ async function registerAndLogin(email = 'agent@example.com') {
 describe('POST /api/listings/draft with no AI provider configured', () => {
   it('returns a clear, safe 500 instead of a generic or leaked internal error', async () => {
     const token = await registerAndLogin();
+    await User.updateMany({}, { emailVerified: true });
     const res = await request(app)
       .post('/api/listings/draft')
       .set('Authorization', `Bearer ${token}`)

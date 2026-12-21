@@ -47,6 +47,16 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
     .catch(next);
 }
 
+// Used after requireAuth, on actions that cost money per call.
+export function requireVerifiedEmail(req: Request, _res: Response, next: NextFunction): void {
+  User.exists({ _id: req.user?.sub, emailVerified: true })
+    .then((verified) => {
+      if (verified) next();
+      else next(ApiError.forbidden('Verify your email to use AI drafting. You can still fill in the form yourself.'));
+    })
+    .catch(next);
+}
+
 // Always used after requireAuth (which populates req.user from the JWT) —
 // checks the role already on the token rather than re-querying the user.
 // There's no self-serve way to become an admin; role is only ever set via
