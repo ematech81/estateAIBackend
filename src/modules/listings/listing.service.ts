@@ -11,6 +11,8 @@ import { deleteUnusedPhotos } from '../../services/media/photoCleanup';
 import { PLANS, PAYABLE_PLANS, PlanTier } from '../../config/plans';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
 import { buildSearchFilter } from './listing.filter';
+import { parseSearchText, type ParsedQuery } from './listing.queryParser';
+import { buildSearchTiers, loadVocabulary, type MatchTier } from './listing.search';
 import {
   AvailabilityInput,
   CreateListingInput,
@@ -122,7 +124,11 @@ export async function searchListings({
   agentId,
   featured,
 }: SearchListingsInput) {
-  const filter = buildSearchFilter({ q, city, state, international, propertyType, minPrice, maxPrice, agentId });
+  // Filters the visitor picked always apply. Typed text is then read as an area,
+  // bedrooms, type and price and tried from most to least specific; the first
+  // step that finds anything is used, and matchTier says which one it was.
+  const base = buildSearchFilter({ city, state, international, propertyType, minPrice, maxPrice, agentId });
+  const textFilter = buildSearchFilter({ q, city, state, international, propertyType, minPrice, maxPrice, agentId });
 
   const skip = (page - 1) * limit;
   const now = new Date();
@@ -132,7 +138,7 @@ export async function searchListings({
   // can't sort by a populated field's value without one. Paid (effective,
   // non-expired) listings sort first, then most-recent within each tier.
   // Listings of a suspended agent are hidden along with their account.
-  const visibleListings = [
+  const visibleListings = (filter: Record<string, unknown>) => [
     { $match: filter },
     {
       $lookup: {
@@ -148,10 +154,42 @@ export async function searchListings({
       ? [{ $match: { 'creator.planTier': { $in: [...PAYABLE_PLANS] }, 'creator.planExpiresAt': { $gt: now } } }]
       : []),
   ];
+  const countFor = async (filter: Record<string, unknown>) =>
+    (await Property.aggregate<{ n: number }>([...visibleListings(filter), { $count: 'n' }]))[0]?.n ?? 0;
 
-  const [listings, total] = await Promise.all([
+  let filter = base;
+  let total: number | null = null;
+  let matchTier: MatchTier = 'exact';
+  let parsed: ParsedQuery | undefined;
+
+  if (q) {
+    let tiers: { tier: MatchTier; filter: Record<string, unknown> }[] = [{ tier: 'exact', filter: textFilter }];
+    try {
+      parsed = parseSearchText(q, await loadVocabulary());
+      tiers = buildSearchTiers(parsed, base, textFilter, !!propertyType);
+    } catch (err) {
+      // If reading the text fails for any reason, search still works as plain text.
+      console.error('Search text parsing failed, using plain text match', err);
+    }
+    total = 0;
+    matchTier = 'none';
+    for (const step of tiers) {
+      const n = await countFor(step.filter);
+      if (n > 0) {
+        filter = step.filter;
+        total = n;
+        matchTier = step.tier;
+        break;
+      }
+    }
+    if (total === 0) {
+      return { listings: [], total: 0, page, limit, totalPages: 1, matchTier, parsed: publicParsed(parsed) };
+    }
+  }
+
+  const [listings, count] = await Promise.all([
     Property.aggregate([
-      ...visibleListings,
+      ...visibleListings(filter),
       {
         $addFields: {
           agentVerified: { $eq: ['$creator.verificationStatus', 'verified'] },
@@ -183,16 +221,25 @@ export async function searchListings({
       { $limit: limit },
       { $project: { creator: 0, _planActive: 0, _searchPriority: 0 } },
     ]),
-    Property.aggregate<{ n: number }>([...visibleListings, { $count: 'n' }]).then((rows) => rows[0]?.n ?? 0),
+    total ?? countFor(filter),
   ]);
 
   return {
     listings,
-    total,
+    total: count,
     page,
     limit,
-    totalPages: Math.max(1, Math.ceil(total / limit)),
+    totalPages: Math.max(1, Math.ceil(count / limit)),
+    matchTier,
+    parsed: publicParsed(parsed),
   };
+}
+
+// What the screen needs to word "no exact match" honestly. Never includes listing data.
+function publicParsed(parsed: ParsedQuery | undefined) {
+  if (!parsed) return undefined;
+  const { location, bedrooms, propertyType, selfContained, minPrice, maxPrice } = parsed;
+  return { location, bedrooms, propertyType, selfContained, minPrice, maxPrice };
 }
 
 // Public single-listing fetch — same visibility rule as search (only active),

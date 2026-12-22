@@ -26,10 +26,31 @@ const PLACE_ALIASES: Record<string, string[]> = {
 
 // Whole-value match ("Niger" must not match "Nigeria"), ignoring case and an
 // optional trailing "State".
-function placePattern(place: string): RegExp {
+export function placePattern(place: string): RegExp {
   const key = place.toLowerCase();
   const names = PLACE_ALIASES[key] ?? (STATE_CAPITALS[key] ? [place, STATE_CAPITALS[key]] : [place]);
   return new RegExp(`^\\s*(${names.map(escapeRegex).join('|')})(\\s+state)?\\s*$`, 'i');
+}
+
+// Every state, state capital and alias above, lowercase. Lets typed text such as
+// "land in kano" be read as a place even when no listing is there yet.
+export const KNOWN_PLACES: string[] = [
+  ...new Set(
+    [
+      ...Object.keys(STATE_CAPITALS),
+      ...Object.values(STATE_CAPITALS),
+      ...Object.keys(PLACE_ALIASES),
+      ...Object.values(PLACE_ALIASES).flat(),
+    ].map((name) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()),
+  ),
+];
+const KNOWN_PLACE_SET = new Set(KNOWN_PLACES);
+export function isKnownPlace(term: string): boolean {
+  return KNOWN_PLACE_SET.has(term);
+}
+
+export function escapeRegexText(value: string): string {
+  return escapeRegex(value);
 }
 
 export function buildSearchFilter({
