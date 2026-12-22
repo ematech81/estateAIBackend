@@ -3,6 +3,9 @@ import { env } from '../../config/env';
 import { ApiError } from '../../utils/ApiError';
 
 const FOLDER = 'estateai/listings';
+// Signed, so Cloudinary refuses anything else (videos, documents, scripts).
+// HEIC/HEIF are what iPhones take photos in.
+const ALLOWED_FORMATS = 'jpg,jpeg,png,webp,heic,heif';
 
 export interface UploadSignature {
   timestamp: number;
@@ -10,6 +13,7 @@ export interface UploadSignature {
   apiKey: string;
   cloudName: string;
   folder: string;
+  allowedFormats: string;
 }
 
 // Signing only — the image itself is never sent through our backend; the
@@ -23,7 +27,7 @@ export function getUploadSignature(): UploadSignature {
 
   const timestamp = Math.round(Date.now() / 1000);
   const signature = cloudinary.utils.api_sign_request(
-    { timestamp, folder: FOLDER },
+    { timestamp, folder: FOLDER, allowed_formats: ALLOWED_FORMATS },
     CLOUDINARY_API_SECRET,
   );
 
@@ -33,5 +37,6 @@ export function getUploadSignature(): UploadSignature {
     apiKey: CLOUDINARY_API_KEY,
     cloudName: CLOUDINARY_CLOUD_NAME,
     folder: FOLDER,
+    allowedFormats: ALLOWED_FORMATS,
   };
 }
