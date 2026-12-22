@@ -6,6 +6,7 @@ import { DeletedListing } from '../../models/DeletedListing';
 import { Lead } from '../../models/Lead';
 import { PropertyEvent } from '../../models/PropertyEvent';
 import { ApiError } from '../../utils/ApiError';
+import { assertOwnPhotos } from '../../utils/photoUrls';
 import { PLANS, PAYABLE_PLANS, PlanTier } from '../../config/plans';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
 import { buildSearchFilter } from './listing.filter';
@@ -67,6 +68,8 @@ export async function createListing(userId: string, input: CreateListingInput) {
       );
     }
   }
+
+  assertOwnPhotos(input.media);
 
   const listing = await Property.create({
     ...input,
@@ -248,6 +251,8 @@ export async function updateListing(userId: string, listingId: string, input: Up
   if (input.media && input.media.length > Math.max(MAX_PHOTOS, listing.media.length)) {
     throw ApiError.badRequest(`A listing can have at most ${MAX_PHOTOS} photos`);
   }
+
+  if (input.media) assertOwnPhotos(input.media, listing.media);
 
   const before = reviewedContent(listing);
   const wasLive = listing.status === 'active';

@@ -6,6 +6,8 @@ import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
 import { setAIProvider } from '../src/services/ai/extraction.service';
 import { AIProvider, ListingDraft } from '../src/services/ai/AIProvider';
 import { User } from '../src/models/User';
+import { Property } from '../src/models/Property';
+import { env } from '../src/config/env';
 import * as emailService from '../src/services/email/email.service';
 
 // tests/setup.ts already globally mocks this module (so every registration
@@ -797,5 +799,51 @@ describe('Deleting a listing', () => {
     // Free plan: two a month, and the deleted one is still one of them.
     expect((await create()).status).toBe(201);
     expect((await create()).status).toBe(403);
+  });
+});
+
+describe('photo addresses', () => {
+  const own = 'https://res.cloudinary.com/democloud/image/upload/v1/estateai/listings/a.jpg';
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const create = (token: string, media: string[]) =>
+    request(app).post('/api/listings').set(auth(token)).send({ ...validListingPayload, media });
+
+  beforeEach(() => {
+    env.CLOUDINARY_CLOUD_NAME = 'democloud';
+  });
+  afterEach(() => {
+    env.CLOUDINARY_CLOUD_NAME = undefined;
+  });
+
+  it('accepts a photo uploaded through EstateAI', async () => {
+    const token = await registerAndLogin();
+    expect((await create(token, [own])).status).toBe(201);
+  });
+
+  it.each([
+    ['another website', 'https://evil.example/pixel.png'],
+    ['someone else’s Cloudinary account', 'https://res.cloudinary.com/othercloud/image/upload/v1/estateai/listings/a.jpg'],
+    ['a folder EstateAI does not upload to', 'https://res.cloudinary.com/democloud/image/upload/v1/other/a.jpg'],
+    ['a look-alike address', 'https://res.cloudinary.com@evil.example/democloud/image/upload/v1/estateai/listings/a.jpg'],
+    ['an unencrypted address', 'http://res.cloudinary.com/democloud/image/upload/v1/estateai/listings/a.jpg'],
+  ])('refuses %s', async (_label, url) => {
+    const token = await registerAndLogin();
+    const res = await create(token, [url]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/uploaded through EstateAI/);
+  });
+
+  it('lets an older listing keep its saved photos, but not add outside ones', async () => {
+    const token = await registerAndLogin();
+    const created = await create(token, [own]);
+    const id = created.body.listing._id as string;
+    const oldPhoto = 'https://images.example.com/old.jpg';
+    await Property.updateOne({ _id: id }, { media: [oldPhoto] });
+
+    const edit = (media: string[]) =>
+      request(app).patch(`/api/listings/${id}`).set(auth(token)).send({ title: 'A new title here', media });
+
+    expect((await edit([oldPhoto])).status).toBe(200);
+    expect((await edit([oldPhoto, 'https://evil.example/pixel.png'])).status).toBe(400);
   });
 });
