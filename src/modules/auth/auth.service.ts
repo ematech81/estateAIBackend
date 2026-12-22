@@ -27,11 +27,11 @@ function hashToken(rawToken: string): string {
 export function issueToken(user: IUser, { rememberMe = false, expiresAt }: { rememberMe?: boolean; expiresAt?: number } = {}): string {
   const claims = { sub: user._id.toString(), role: user.role, tv: user.tokenVersion ?? 0 };
   if (expiresAt) {
-    return jwt.sign({ ...claims, exp: expiresAt }, env.JWT_SECRET);
+    return jwt.sign({ ...claims, exp: expiresAt }, env.JWT_SECRET, { algorithm: 'HS256' });
   }
   // @types/jsonwebtoken narrows `expiresIn` to a template-literal union
   // rather than plain `string`, hence the cast.
-  const options: jwt.SignOptions = { expiresIn: (rememberMe ? '30d' : env.JWT_EXPIRES_IN) as jwt.SignOptions['expiresIn'] };
+  const options: jwt.SignOptions = { algorithm: 'HS256', expiresIn: (rememberMe ? '30d' : env.JWT_EXPIRES_IN) as jwt.SignOptions['expiresIn'] };
   return jwt.sign(claims, env.JWT_SECRET, options);
 }
 

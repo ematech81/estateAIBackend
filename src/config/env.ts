@@ -8,7 +8,9 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
-  JWT_SECRET: z.string().min(1, 'JWT_SECRET is required'),
+  // At least 32 characters, or anyone could guess it and forge logins. The API
+  // refuses to start with a shorter one.
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters long'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   // OpenAI — AI-assisted listing extraction. Optional (lazy-fail, like the
   // other third-party keys): the app boots without it and the draft

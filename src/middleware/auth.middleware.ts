@@ -29,7 +29,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   const token = header.slice('Bearer '.length);
   let payload: AuthTokenPayload;
   try {
-    payload = jwt.verify(token, env.JWT_SECRET) as AuthTokenPayload;
+    payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as AuthTokenPayload;
   } catch {
     throw ApiError.unauthorized('Invalid or expired token');
   }
@@ -85,7 +85,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     try {
-      req.user = jwt.verify(header.slice('Bearer '.length), env.JWT_SECRET) as AuthTokenPayload;
+      req.user = jwt.verify(header.slice('Bearer '.length), env.JWT_SECRET, { algorithms: ['HS256'] }) as AuthTokenPayload;
     } catch {
       // ignore — treat as anonymous
     }

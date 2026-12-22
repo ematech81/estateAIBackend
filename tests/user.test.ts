@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken';
 import { autoApprove } from './helpers/autoApprove';
 import request from 'supertest';
 import { createApp } from '../src/app';
@@ -349,5 +350,19 @@ describe('sessions', () => {
     expect((await overview()).status).toBe(200);
     await User.updateOne({ email: 'session@example.com' }, { role: 'agent' });
     expect((await overview()).status).toBe(403);
+  });
+});
+
+describe('login token checks', () => {
+  it('rejects a token signed with a different method, even with the right secret', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: 'alg@example.com', password: 'supersecret123', name: 'Alg User', role: 'agent' });
+    const sub = res.body.user.id;
+    const forged = jwt.sign({ sub, role: 'agent', tv: 0 }, process.env.JWT_SECRET as string, { algorithm: 'HS512' });
+    const real = jwt.sign({ sub, role: 'agent', tv: 0 }, process.env.JWT_SECRET as string, { algorithm: 'HS256' });
+
+    expect((await request(app).get('/api/users/me').set('Authorization', `Bearer ${forged}`)).status).toBe(401);
+    expect((await request(app).get('/api/users/me').set('Authorization', `Bearer ${real}`)).status).toBe(200);
   });
 });
