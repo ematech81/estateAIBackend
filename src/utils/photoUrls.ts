@@ -2,9 +2,9 @@ import { env } from '../config/env';
 import { ApiError } from './ApiError';
 
 // Uploads are signed with this folder (modules/uploads/upload.service.ts).
-const UPLOAD_FOLDER = 'estateai/listings';
+export const UPLOAD_FOLDER = 'estateai/listings';
 
-function isOwnPhoto(raw: string, cloudName: string): boolean {
+export function isOwnPhoto(raw: string, cloudName: string): boolean {
   let url: URL;
   try {
     url = new URL(raw);

@@ -7,6 +7,7 @@ import { Lead } from '../../models/Lead';
 import { PropertyEvent } from '../../models/PropertyEvent';
 import { ApiError } from '../../utils/ApiError';
 import { assertOwnPhotos } from '../../utils/photoUrls';
+import { deleteUnusedPhotos } from '../../services/media/photoCleanup';
 import { PLANS, PAYABLE_PLANS, PlanTier } from '../../config/plans';
 import { getEffectivePlanTier } from '../../services/plans/plan.service';
 import { buildSearchFilter } from './listing.filter';
@@ -332,7 +333,7 @@ export async function setListingAvailability(userId: string, listingId: string, 
   return listing;
 }
 
-// Permanent: the listing, its leads and its visitor stats all go. (Marking a
+// Permanent: the listing, its leads, its visitor stats and its photos all go. (Marking a
 // listing sold or withdrawn is the reversible option.)
 export async function deleteListing(userId: string, listingId: string): Promise<void> {
   if (!isValidObjectId(listingId)) {
@@ -356,4 +357,5 @@ export async function deleteListing(userId: string, listingId: string): Promise<
     PropertyEvent.deleteMany({ property: listing._id }),
   ]);
   await listing.deleteOne();
+  await deleteUnusedPhotos(listing.media);
 }

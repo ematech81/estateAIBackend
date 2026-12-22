@@ -6,6 +6,7 @@ import { SavedSearch } from './SavedSearch';
 import { DeletedListing } from './DeletedListing';
 import { PlanTier } from '../config/plans';
 import { getEffectivePlanTier } from '../services/plans/plan.service';
+import { deleteUnusedPhotos } from '../services/media/photoCleanup';
 
 export type UserRole = 'agent' | 'agency' | 'owner' | 'admin';
 export type VerificationStatus = 'unverified' | 'pending' | 'verified';
@@ -99,11 +100,13 @@ async function cascadeDeleteForUserIds(userIds: Types.ObjectId[]): Promise<void>
   await SavedSearch.deleteMany({ userId: { $in: userIds } });
   await DeletedListing.deleteMany({ userId: { $in: userIds } });
   if (userIds.length === 0) return;
+  const listings = await Property.find({ createdBy: { $in: userIds } }).select('media');
   await Promise.all([
     Property.deleteMany({ createdBy: { $in: userIds } }),
     Lead.deleteMany({ agent: { $in: userIds } }),
     PropertyEvent.deleteMany({ agent: { $in: userIds } }),
   ]);
+  await deleteUnusedPhotos(listings.flatMap((l) => l.media));
 }
 
 userSchema.pre('findOneAndDelete', async function (next) {
