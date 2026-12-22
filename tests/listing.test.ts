@@ -847,3 +847,28 @@ describe('photo addresses', () => {
     expect((await edit([oldPhoto, 'https://evil.example/pixel.png'])).status).toBe(400);
   });
 });
+
+describe('size limits', () => {
+  const post = (token: string, body: object) =>
+    request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send({ ...validListingPayload, ...body });
+
+  it('refuses oversized text and lists, but takes ordinary ones', async () => {
+    const token = await registerAndLogin();
+    const spec = validListingPayload.specifications;
+
+    const tooManyAmenities = await post(token, { specifications: { ...spec, amenities: Array(61).fill('pool') } });
+    const longAmenity = await post(token, { specifications: { ...spec, amenities: ['x'.repeat(101)] } });
+    const longAddress = await post(token, { location: { ...validListingPayload.location, address: 'x'.repeat(301) } });
+    const fine = await post(token, { specifications: { ...spec, amenities: Array(60).fill('pool') } });
+
+    expect(tooManyAmenities.status).toBe(400);
+    expect(longAmenity.status).toBe(400);
+    expect(longAddress.status).toBe(400);
+    expect(fine.status).toBe(201);
+  });
+
+  it('refuses a very long search', async () => {
+    const res = await request(app).get('/api/listings').query({ q: 'x'.repeat(201) });
+    expect(res.status).toBe(400);
+  });
+});

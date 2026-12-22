@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const visitorIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, 'Invalid visitorId');
 
 export const trackEventSchema = z.object({
-  propertyId: z.string().min(1),
+  propertyId: z.string().min(1).max(40),
   // contact_reveal is deliberately not accepted here — it's recorded
   // server-side when the contact details are actually handed out, so it
   // can't be inflated without really revealing them.

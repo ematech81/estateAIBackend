@@ -36,40 +36,40 @@ export const createListingSchema = z.object({
     'other',
   ]),
   price: z.object({
-    amount: z.number().positive('Price must be greater than 0'),
+    amount: z.number().positive('Price must be greater than 0').max(1e12),
     currency: z.string().trim().min(1).default('NGN').transform(normalizeCurrency),
     period: z.enum(['yearly', 'monthly', 'one_time', 'nightly']),
   }),
   // Sending `fees` replaces the whole set; leaving it out keeps what's there.
   fees: z
     .object({
-      agency: z.number().min(0).optional(),
-      legal: z.number().min(0).optional(),
-      caution: z.number().min(0).optional(),
-      other: z.number().min(0).optional(),
+      agency: z.number().min(0).max(1e12).optional(),
+      legal: z.number().min(0).max(1e12).optional(),
+      caution: z.number().min(0).max(1e12).optional(),
+      other: z.number().min(0).max(1e12).optional(),
     })
     .optional(),
   location: z.object({
-    country: z.string().min(1).default('Nigeria'),
-    state: z.string().optional(),
-    city: z.string().min(1, 'City is required'),
-    district: z.string().optional(),
-    address: z.string().optional(),
-    coordinates: z.object({ lat: z.number(), lng: z.number() }).optional(),
+    country: z.string().min(1).max(100).default('Nigeria'),
+    state: z.string().max(100).optional(),
+    city: z.string().min(1, 'City is required').max(100),
+    district: z.string().max(100).optional(),
+    address: z.string().max(300).optional(),
+    coordinates: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
   }),
   specifications: z.object({
-    bedrooms: z.number().int().min(0).optional(),
-    bathrooms: z.number().int().min(0).optional(),
-    sizeSqm: z.number().positive().optional(),
-    amenities: z.array(z.string()).default([]),
+    bedrooms: z.number().int().min(0).max(100).optional(),
+    bathrooms: z.number().int().min(0).max(100).optional(),
+    sizeSqm: z.number().positive().max(100_000_000).optional(),
+    amenities: z.array(z.string().max(100)).max(60, 'A listing can have at most 60 amenities').default([]),
   }),
-  media: z.array(z.string()).max(MAX_PHOTOS, `A listing can have at most ${MAX_PHOTOS} photos`).default([]),
+  media: z.array(z.string().max(1000)).max(MAX_PHOTOS, `A listing can have at most ${MAX_PHOTOS} photos`).default([]),
 });
 export type CreateListingInput = z.infer<typeof createListingSchema>;
 
 // The photo limit for edits is checked in the service, so that an older listing
 // with more photos can still have its other details changed.
-export const updateListingSchema = createListingSchema.partial().extend({ media: z.array(z.string()).optional() });
+export const updateListingSchema = createListingSchema.partial().extend({ media: z.array(z.string().max(1000)).optional() });
 export type UpdateListingInput = z.infer<typeof updateListingSchema>;
 
 // Public search — deliberately loose (plain text/city match, not the AI
@@ -77,8 +77,8 @@ export type UpdateListingInput = z.infer<typeof updateListingSchema>;
 // build prompt, which isn't built yet). Query params only, so everything
 // coerces from strings.
 export const searchListingsSchema = z.object({
-  q: z.string().trim().min(1).optional(),
-  city: z.string().trim().min(1).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+  city: z.string().trim().min(1).max(100).optional(),
   // Only listings whose owner has an active paid plan.
   featured: z.enum(['true']).optional(),
   // A state name, or a major city such as Port Harcourt.

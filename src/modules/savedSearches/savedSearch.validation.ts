@@ -3,7 +3,7 @@ import { searchListingsSchema } from '../listings/listing.validation';
 
 const filtersSchema = z
   .object({
-    q: z.string().trim().min(1).max(500).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
     state: searchListingsSchema.shape.state,
     city: z.string().trim().min(1).max(100).optional(),
     propertyType: searchListingsSchema.shape.propertyType,

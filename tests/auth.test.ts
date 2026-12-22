@@ -394,3 +394,21 @@ describe('Remember me', () => {
     expect(await lifetime(false)).toBe(60 * 60); // JWT_EXPIRES_IN in tests
   });
 });
+
+describe('size limits', () => {
+  const account = { email: 'limits@example.com', name: 'Chinedu Okafor', role: 'agent' };
+
+  it('refuses a password bcrypt would silently cut short, and a very long name', async () => {
+    const long = await request(app).post('/api/auth/register').send({ ...account, password: 'a'.repeat(73) });
+    const multibyte = await request(app).post('/api/auth/register').send({ ...account, password: '€'.repeat(30) });
+    const name = await request(app)
+      .post('/api/auth/register')
+      .send({ ...account, name: 'x'.repeat(101), password: 'supersecret123' });
+    const ok = await request(app).post('/api/auth/register').send({ ...account, password: 'a'.repeat(72) });
+
+    expect(long.status).toBe(400);
+    expect(multibyte.status).toBe(400);
+    expect(name.status).toBe(400);
+    expect(ok.status).toBe(201);
+  });
+});
