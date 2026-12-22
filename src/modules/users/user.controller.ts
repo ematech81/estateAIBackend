@@ -11,7 +11,7 @@ import {
   updateUser,
 } from './user.service';
 import { issueToken } from '../auth/auth.service';
-import { changePasswordSchema, listAgentsSchema, updateProfileSchema } from './user.validation';
+import { changePasswordSchema, deleteAccountSchema, listAgentsSchema, updateProfileSchema } from './user.validation';
 
 export const me = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw ApiError.unauthorized();
@@ -37,7 +37,8 @@ export const updatePassword = asyncHandler(async (req: Request, res: Response) =
 
 export const deleteMe = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw ApiError.unauthorized();
-  await deleteAccount(req.user.sub);
+  const input = deleteAccountSchema.parse(req.body);
+  await deleteAccount(req.user.sub, input);
   res.status(204).send();
 });
 

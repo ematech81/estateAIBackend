@@ -118,7 +118,7 @@ describe('photos when an account is deleted', () => {
     await listingFor(id, [photo('a2'), photo('a3')]);
     await listingFor(other.id, [photo('b1')]);
 
-    const res = await request(app).delete('/api/users/me').set('Authorization', `Bearer ${token}`);
+    const res = await request(app).delete('/api/users/me').set('Authorization', `Bearer ${token}`).send({ password: 'supersecret123' });
 
     expect(res.status).toBe(204);
     expect(await User.findById(id)).toBeNull();

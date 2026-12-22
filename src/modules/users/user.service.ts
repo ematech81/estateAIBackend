@@ -3,7 +3,7 @@ import { Types, isValidObjectId } from 'mongoose';
 import { User, toPublicAgent } from '../../models/User';
 import { Property } from '../../models/Property';
 import { ApiError } from '../../utils/ApiError';
-import { ChangePasswordInput, ListAgentsInput, UpdateProfileInput } from './user.validation';
+import { ChangePasswordInput, DeleteAccountInput, ListAgentsInput, UpdateProfileInput } from './user.validation';
 
 const SALT_ROUNDS = 10;
 
@@ -37,7 +37,13 @@ export async function changePassword(id: string, input: ChangePasswordInput) {
 // findOneAndDelete (not findByIdAndDelete's underlying deleteOne-by-filter
 // variant) is deliberate — it's the one User.ts's cascade pre-hook actually
 // listens on, so the agent's own listings + leads get removed too.
-export async function deleteAccount(id: string) {
+// The password is asked for because a stolen login must not be enough to wipe
+// an account. 403, not 401, so a wrong password doesn't sign the person out.
+export async function deleteAccount(id: string, { password }: DeleteAccountInput) {
+  const user = await getUserById(id);
+  if (!(await bcrypt.compare(password, user.hashedPassword))) {
+    throw ApiError.forbidden('Password is incorrect');
+  }
   await User.findOneAndDelete({ _id: id });
 }
 

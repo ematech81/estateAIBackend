@@ -121,6 +121,19 @@ describe('PATCH /api/users/me/password', () => {
 });
 
 describe('DELETE /api/users/me', () => {
+  it('needs the right password, and a wrong one does not sign the person out', async () => {
+    const token = await registerAndLogin();
+    const del = (body: object) =>
+      request(app).delete('/api/users/me').set('Authorization', `Bearer ${token}`).send(body);
+
+    expect((await del({})).status).toBe(400);
+    const wrong = await del({ password: 'not-my-password' });
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.message).toMatch(/password is incorrect/i);
+    expect(await User.countDocuments()).toBe(1);
+    expect((await request(app).get('/api/users/me').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+  });
+
   it('requires auth', async () => {
     const res = await request(app).delete('/api/users/me');
     expect(res.status).toBe(401);
@@ -148,7 +161,7 @@ describe('DELETE /api/users/me', () => {
       .post('/api/events')
       .send({ propertyId: listingRes.body.listing._id, type: 'view', visitorId: 'visitor-aaaa-1' });
 
-    const res = await request(app).delete('/api/users/me').set('Authorization', `Bearer ${token}`);
+    const res = await request(app).delete('/api/users/me').set('Authorization', `Bearer ${token}`).send({ password: 'supersecret123' });
 
     expect(res.status).toBe(204);
     expect(await User.findById(userId)).toBeNull();

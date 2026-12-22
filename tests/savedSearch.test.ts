@@ -92,7 +92,7 @@ describe('Saved searches', () => {
   it('are removed with the account', async () => {
     const auth = await register('a@example.com');
     await request(app).post('/api/saved-searches').set(auth).send({ filters: { city: 'Lekki' } });
-    await request(app).delete('/api/users/me').set(auth);
+    await request(app).delete('/api/users/me').set(auth).send({ password: 'supersecret123' });
     expect(await SavedSearch.countDocuments()).toBe(0);
   });
 });

@@ -18,6 +18,11 @@ export const changePasswordSchema = z.object({
 });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Enter your password to delete your account').max(1000),
+});
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
+
 // Public agent directory — no auth, no free-text search (that's what the
 // property search is for); just pagination.
 export const listAgentsSchema = z.object({

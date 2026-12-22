@@ -13,4 +13,5 @@ userRouter.get('/agents/:id', getAgent);
 userRouter.get('/me', requireAuth, me);
 userRouter.patch('/me', requireAuth, updateMe);
 userRouter.patch('/me/password', requireAuth, changePasswordLimit, updatePassword);
-userRouter.delete('/me', requireAuth, deleteMe);
+// Wrong passwords share the change-password budget, so a stolen login can't guess it.
+userRouter.delete('/me', requireAuth, changePasswordLimit, deleteMe);
