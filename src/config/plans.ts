@@ -27,6 +27,9 @@ export interface PlanConfig {
   // engines (robots meta tag on the listing detail page). Deliberately a
   // per-listing-owner gate, not a blanket site setting.
   googleIndexable: boolean;
+  // Whether the Statistics and Performance screens show everything. Free gets a
+  // limited view (last 7 days and totals only); enforced on the server.
+  fullStatistics: boolean;
 }
 
 export const PLANS: Record<PlanTier, PlanConfig> = {
@@ -38,15 +41,17 @@ export const PLANS: Record<PlanTier, PlanConfig> = {
     searchPriority: 0,
     emailMarketingOnNewListing: false,
     googleIndexable: false,
+    fullStatistics: false,
   },
   basic: {
     name: 'Basic',
     priceNGN: 5000,
-    durationDays: 14,
-    listingQuotaPerMonth: 10,
+    durationDays: 30,
+    listingQuotaPerMonth: 5,
     searchPriority: 1,
     emailMarketingOnNewListing: false,
     googleIndexable: false,
+    fullStatistics: true,
   },
   premium: {
     name: 'Premium',
@@ -56,6 +61,7 @@ export const PLANS: Record<PlanTier, PlanConfig> = {
     searchPriority: 2,
     emailMarketingOnNewListing: true,
     googleIndexable: true,
+    fullStatistics: true,
   },
 };
 

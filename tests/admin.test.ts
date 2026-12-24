@@ -45,6 +45,7 @@ const listingPayload = (overrides: object = {}) => ({
   price: { amount: 80_000_000, currency: 'NGN', period: 'one_time' },
   location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
   specifications: { bedrooms: 3, amenities: [] },
+  media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
   ...overrides,
 });
 

@@ -35,7 +35,7 @@ const listing = {
   price: { amount: 5_000_000, currency: 'NGN', period: 'yearly' },
   location: { country: 'Nigeria', state: 'Lagos', city: 'Lekki' },
   specifications: { bedrooms: 3, amenities: [] },
-  media: ['https://example.com/a.jpg'],
+  media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
 };
 const flush = () => new Promise((r) => setTimeout(r, 200));
 

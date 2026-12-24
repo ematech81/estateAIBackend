@@ -2,6 +2,7 @@ import { autoApprove } from './helpers/autoApprove';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { startTestDB, stopTestDB, clearTestDB } from './helpers/testDb';
+import { User } from '../src/models/User';
 
 const app = createApp();
 
@@ -18,13 +19,18 @@ afterEach(async () => {
   await clearTestDB();
 });
 
-async function registerAndLogin(email = 'agent@example.com') {
+// Statistics are limited on the Free plan, so by default these tests use an
+// active Basic account (full statistics). Pass 'free' to test the limited view.
+async function registerAndLogin(email = 'agent@example.com', plan: 'free' | 'basic' = 'basic') {
   const res = await request(app).post('/api/auth/register').send({
     email,
     password: 'supersecret123',
     name: 'Chinedu Okafor',
     role: 'agent',
   });
+  if (plan === 'basic') {
+    await User.updateOne({ email }, { planTier: 'basic', planExpiresAt: new Date(Date.now() + 30 * 86_400_000) });
+  }
   return res.body.token as string;
 }
 
@@ -36,6 +42,7 @@ const validListingPayload = {
   price: { amount: 8_000_000, currency: 'NGN', period: 'yearly' },
   location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
   specifications: { bedrooms: 3, bathrooms: 4, amenities: ['BQ', 'swimming pool'] },
+  media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
 };
 
 describe('GET /api/analytics/mine', () => {
@@ -152,5 +159,42 @@ describe('visitor tracking + GET /api/analytics/performance', () => {
     expect(bad.status).toBe(400);
     const ok = await request(app).get('/api/analytics/performance?days=7').set('Authorization', `Bearer ${token}`);
     expect(ok.body.daily).toHaveLength(7);
+  });
+});
+
+describe('Statistics are limited on the Free plan', () => {
+  it('Free sees the last 7 days and totals, but no per-listing breakdown or monthly history', async () => {
+    const token = await registerAndLogin('free@example.com', 'free');
+    await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send(validListingPayload);
+
+    const perf = await request(app).get('/api/analytics/performance?days=90').set('Authorization', `Bearer ${token}`);
+    expect(perf.status).toBe(200);
+    expect(perf.body.limited).toBe(true);
+    expect(perf.body.days).toBe(7);
+    expect(perf.body.daily).toHaveLength(7);
+    expect(perf.body.totals).toBeDefined();
+    expect(perf.body.listings).toEqual([]);
+
+    const mine = await request(app).get('/api/analytics/mine').set('Authorization', `Bearer ${token}`);
+    expect(mine.status).toBe(200);
+    expect(mine.body.limited).toBe(true);
+    expect(mine.body.listingsByMonth).toEqual([]);
+    expect(Object.keys(mine.body.listingsByStatus).length).toBeGreaterThan(0);
+  });
+
+  it('an active Basic plan sees everything, and a lapsed one falls back to the limited view', async () => {
+    const token = await registerAndLogin('basic@example.com', 'basic');
+    await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send(validListingPayload);
+
+    const full = await request(app).get('/api/analytics/performance?days=90').set('Authorization', `Bearer ${token}`);
+    expect(full.body.limited).toBe(false);
+    expect(full.body.days).toBe(90);
+    expect(full.body.listings).toHaveLength(1);
+
+    await User.updateOne({ email: 'basic@example.com' }, { planExpiresAt: new Date(Date.now() - 1000) });
+    const lapsed = await request(app).get('/api/analytics/performance?days=90').set('Authorization', `Bearer ${token}`);
+    expect(lapsed.body.limited).toBe(true);
+    expect(lapsed.body.days).toBe(7);
+    expect(lapsed.body.listings).toEqual([]);
   });
 });

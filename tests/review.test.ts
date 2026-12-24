@@ -26,6 +26,7 @@ const listing = {
   price: { amount: 2_500_000, period: 'yearly' },
   location: { city: 'Lekki' },
   specifications: {},
+  media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
 };
 const flush = () => new Promise((r) => setTimeout(r, 200));
 

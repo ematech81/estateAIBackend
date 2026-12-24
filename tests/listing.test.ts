@@ -117,6 +117,7 @@ const validListingPayload = {
   price: { amount: 8_000_000, currency: 'NGN', period: 'yearly' },
   location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
   specifications: { bedrooms: 3, bathrooms: 4, amenities: ['BQ', 'swimming pool'] },
+  media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
 };
 
 describe('POST /api/listings', () => {
@@ -603,6 +604,7 @@ describe('POST /api/listings/:id/contact', () => {
         price: { amount: 8_000_000, currency: 'NGN', period: 'yearly' },
         location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
         specifications: { bedrooms: 3, amenities: [] },
+        media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
       });
     return res.body.listing._id as string;
   }
@@ -650,6 +652,7 @@ describe('PATCH /api/listings/:id/availability', () => {
     price: { amount: 8_000_000, currency: 'NGN', period },
     location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
     specifications: { bedrooms: 3, amenities: [] },
+    media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
   });
 
   async function setup(listingType = 'sale', period = 'one_time', email = 'agent@example.com') {
@@ -712,6 +715,8 @@ describe('PATCH /api/listings/:id/availability', () => {
 
   it('keeps the listing’s visitor stats in the performance report after it is marked unavailable', async () => {
     const { token, id } = await setup();
+    // The per-listing breakdown is a Basic/Premium feature.
+    await User.updateOne({ planTier: 'free' }, { planTier: 'basic', planExpiresAt: new Date(Date.now() + 30 * 86_400_000) });
     await request(app).post('/api/events').send({ propertyId: id, type: 'view', visitorId: 'visitor-aaaa-1' });
     await patch(id, token, { available: false, reason: 'sold' });
 
@@ -748,6 +753,7 @@ describe('Rent fees', () => {
     price: { amount: 2500000, period: 'yearly' },
     location: { city: 'Port Harcourt' },
     specifications: {},
+    media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
   };
   const fees = { agency: 250000, legal: 250000, caution: 200000 };
 
@@ -804,6 +810,7 @@ describe('Deleting a listing', () => {
 
 describe('photo addresses', () => {
   const own = 'https://res.cloudinary.com/democloud/image/upload/v1/estateai/listings/a.jpg';
+  const own2 = 'https://res.cloudinary.com/democloud/image/upload/v1/estateai/listings/b.jpg';
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const create = (token: string, media: string[]) =>
     request(app).post('/api/listings').set(auth(token)).send({ ...validListingPayload, media });
@@ -817,7 +824,7 @@ describe('photo addresses', () => {
 
   it('accepts a photo uploaded through EstateAI', async () => {
     const token = await registerAndLogin();
-    expect((await create(token, [own])).status).toBe(201);
+    expect((await create(token, [own, own2])).status).toBe(201);
   });
 
   it.each([
@@ -828,23 +835,41 @@ describe('photo addresses', () => {
     ['an unencrypted address', 'http://res.cloudinary.com/democloud/image/upload/v1/estateai/listings/a.jpg'],
   ])('refuses %s', async (_label, url) => {
     const token = await registerAndLogin();
-    const res = await create(token, [url]);
+    const res = await create(token, [own, url]);
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/uploaded through EstateAI/);
   });
 
   it('lets an older listing keep its saved photos, but not add outside ones', async () => {
     const token = await registerAndLogin();
-    const created = await create(token, [own]);
+    const created = await create(token, [own, own2]);
     const id = created.body.listing._id as string;
     const oldPhoto = 'https://images.example.com/old.jpg';
-    await Property.updateOne({ _id: id }, { media: [oldPhoto] });
+    const oldPhoto2 = 'https://images.example.com/old2.jpg';
+    await Property.updateOne({ _id: id }, { media: [oldPhoto, oldPhoto2] });
 
     const edit = (media: string[]) =>
       request(app).patch(`/api/listings/${id}`).set(auth(token)).send({ title: 'A new title here', media });
 
-    expect((await edit([oldPhoto])).status).toBe(200);
+    expect((await edit([oldPhoto, oldPhoto2])).status).toBe(200);
     expect((await edit([oldPhoto, 'https://evil.example/pixel.png'])).status).toBe(400);
+  });
+
+  it('needs at least 2 photos, on a new listing and when the photos are changed', async () => {
+    const token = await registerAndLogin();
+    const none = await request(app).post('/api/listings').set(auth(token)).send({ ...validListingPayload, media: [] });
+    expect(none.status).toBe(400);
+    expect(JSON.stringify(none.body)).toMatch(/at least 2 photos/);
+    expect((await create(token, [own])).status).toBe(400);
+
+    const created = await create(token, [own, own2]);
+    const id = created.body.listing._id as string;
+    const edit = (media: string[]) =>
+      request(app).patch(`/api/listings/${id}`).set(auth(token)).send({ title: 'A new title here', media });
+    expect((await edit([own])).status).toBe(400);
+    expect((await edit([own, own2])).status).toBe(200);
+    // Leaving the photos out keeps the saved ones.
+    expect((await request(app).patch(`/api/listings/${id}`).set(auth(token)).send({ title: 'Another new title' })).status).toBe(200);
   });
 });
 

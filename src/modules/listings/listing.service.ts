@@ -48,28 +48,61 @@ function toPublicListing(listing: WithPopulatedCreator) {
 
 const CREATOR_PLAN_FIELDS = 'verificationStatus planTier planExpiresAt suspended';
 
-export async function createListing(userId: string, input: CreateListingInput) {
+// How many listings this user may still create this month. The one place the
+// rule lives: createListing enforces it, and GET /listings/quota lets the apps
+// show the "upgrade to list more" message before the user fills in a form.
+// Listings deleted this month still count, so deleting can't free up a slot.
+export interface ListingQuota {
+  tier: PlanTier;
+  planName: string;
+  limit: number | null; // null = unlimited
+  used: number;
+  remaining: number | null; // null = unlimited
+  canList: boolean;
+  resetsAt: string; // first moment of next month
+}
+
+export async function getListingQuota(userId: string): Promise<ListingQuota> {
   const user = await User.findById(userId);
   if (!user) {
     throw ApiError.unauthorized();
   }
 
-  const effectiveTier = getEffectivePlanTier(user);
-  const quota = PLANS[effectiveTier].listingQuotaPerMonth;
-  if (quota !== Infinity) {
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-    const [existing, deleted] = await Promise.all([
-      Property.countDocuments({ createdBy: userId, createdAt: { $gte: startOfMonth } }),
-      DeletedListing.countDocuments({ userId, listingCreatedAt: { $gte: startOfMonth } }),
-    ]);
-    const countThisMonth = existing + deleted;
-    if (countThisMonth >= quota) {
-      throw ApiError.forbidden(
-        `You've reached your ${PLANS[effectiveTier].name} plan's limit of ${quota} listing${quota === 1 ? '' : 's'} this month. Upgrade to list more.`,
-      );
-    }
+  const tier = getEffectivePlanTier(user);
+  const plan = PLANS[tier];
+  const startOfMonth = new Date();
+  startOfMonth.setDate(1);
+  startOfMonth.setHours(0, 0, 0, 0);
+  const startOfNextMonth = new Date(startOfMonth);
+  startOfNextMonth.setMonth(startOfNextMonth.getMonth() + 1);
+
+  const [existing, deleted] = await Promise.all([
+    Property.countDocuments({ createdBy: userId, createdAt: { $gte: startOfMonth } }),
+    DeletedListing.countDocuments({ userId, listingCreatedAt: { $gte: startOfMonth } }),
+  ]);
+  const used = existing + deleted;
+  const unlimited = plan.listingQuotaPerMonth === Infinity;
+  const remaining = unlimited ? null : Math.max(0, plan.listingQuotaPerMonth - used);
+
+  return {
+    tier,
+    planName: plan.name,
+    limit: unlimited ? null : plan.listingQuotaPerMonth,
+    used,
+    remaining,
+    canList: unlimited || (remaining ?? 0) > 0,
+    resetsAt: startOfNextMonth.toISOString(),
+  };
+}
+
+export async function createListing(userId: string, input: CreateListingInput) {
+  const quota = await getListingQuota(userId);
+  if (!quota.canList) {
+    throw new ApiError(
+      403,
+      `You've reached your ${quota.planName} plan's limit of ${quota.limit} listing${quota.limit === 1 ? '' : 's'} this month. Upgrade to list more.`,
+      { code: 'LISTING_LIMIT_REACHED', tier: quota.tier, limit: quota.limit, used: quota.used, resetsAt: quota.resetsAt },
+    );
   }
 
   assertOwnPhotos(input.media);

@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { normalizeCurrency } from '../../utils/currency';
 
 export const MAX_PHOTOS = 5;
+// Customers must be able to see the property, so a listing needs at least this many.
+export const MIN_PHOTOS = 2;
+const MIN_PHOTOS_MESSAGE = `Add at least ${MIN_PHOTOS} photos so customers can see the property.`;
 
 // Each draft is a paid AI call, so the input is capped. The web and mobile
 // text boxes use the same number.
@@ -63,13 +66,20 @@ export const createListingSchema = z.object({
     sizeSqm: z.number().positive().max(100_000_000).optional(),
     amenities: z.array(z.string().max(100)).max(60, 'A listing can have at most 60 amenities').default([]),
   }),
-  media: z.array(z.string().max(1000)).max(MAX_PHOTOS, `A listing can have at most ${MAX_PHOTOS} photos`).default([]),
+  media: z
+    .array(z.string().max(1000))
+    .min(MIN_PHOTOS, MIN_PHOTOS_MESSAGE)
+    .max(MAX_PHOTOS, `A listing can have at most ${MAX_PHOTOS} photos`)
+    .default([]),
 });
 export type CreateListingInput = z.infer<typeof createListingSchema>;
 
 // The photo limit for edits is checked in the service, so that an older listing
 // with more photos can still have its other details changed.
-export const updateListingSchema = createListingSchema.partial().extend({ media: z.array(z.string().max(1000)).optional() });
+// A photo list that is sent must still have at least MIN_PHOTOS in it. Leaving media out keeps the saved photos.
+export const updateListingSchema = createListingSchema
+  .partial()
+  .extend({ media: z.array(z.string().max(1000)).min(MIN_PHOTOS, MIN_PHOTOS_MESSAGE).optional() });
 export type UpdateListingInput = z.infer<typeof updateListingSchema>;
 
 // Public search — deliberately loose (plain text/city match, not the AI

@@ -1,12 +1,28 @@
 import { Types } from 'mongoose';
 import { Property } from '../../models/Property';
 import { PropertyEvent, PropertyEventType } from '../../models/PropertyEvent';
+import { User } from '../../models/User';
+import { PLANS } from '../../config/plans';
+import { getEffectivePlanTier } from '../../services/plans/plan.service';
+
+// Free accounts get a limited view of the statistics screens; Basic and
+// Premium get everything (PLANS[tier].fullStatistics). Decided here, on the
+// server, so it can't be bypassed by calling the API directly.
+async function hasFullStatistics(userId: string): Promise<boolean> {
+  const user = await User.findById(userId).select('planTier planExpiresAt');
+  if (!user) return false;
+  return PLANS[getEffectivePlanTier(user)].fullStatistics;
+}
+
+// The longest window a Free account can look at.
+export const FREE_STATS_DAYS = 7;
 
 // Every number here is derived from documents we really store: Property for
 // the listings snapshot, PropertyEvent (one row per tracked visitor action)
 // for performance. Nothing is estimated (Section 13.5: never fabricate metrics).
 export async function getMyAnalytics(userId: string) {
   const agentId = new Types.ObjectId(userId);
+  const full = await hasFullStatistics(userId);
 
   const [listingsByStatusRows, listingsByMonthRows] = await Promise.all([
     Property.aggregate<{ _id: string; count: number }>([
@@ -22,7 +38,9 @@ export async function getMyAnalytics(userId: string) {
 
   return {
     listingsByStatus: rowsToRecord(listingsByStatusRows),
-    listingsByMonth: listingsByMonthRows.map((r) => ({ month: r._id, count: r.count })),
+    // The month-by-month history is a Basic/Premium feature.
+    listingsByMonth: full ? listingsByMonthRows.map((r) => ({ month: r._id, count: r.count })) : [],
+    limited: !full,
   };
 }
 
@@ -42,8 +60,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // How the agent's listings performed over the last `days` days: totals,
 // a per-day views series, and a per-listing breakdown.
-export async function getMyPerformance(userId: string, days: number) {
+export async function getMyPerformance(userId: string, requestedDays: number) {
   const agentId = new Types.ObjectId(userId);
+  const full = await hasFullStatistics(userId);
+  // Free: last 7 days only, and no per-listing breakdown.
+  const days = full ? requestedDays : FREE_STATS_DAYS;
   // Start of the UTC day `days - 1` days ago, so the series has exactly
   // `days` buckets ending today.
   const today = new Date();
@@ -121,6 +142,7 @@ export async function getMyPerformance(userId: string, days: number) {
     days,
     totals: { ...totals, uniqueVisitors: uniqueVisitorRows[0]?.unique ?? 0 },
     daily,
-    listings: perListing,
+    listings: full ? perListing : [],
+    limited: !full,
   };
 }

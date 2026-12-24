@@ -10,6 +10,7 @@ import {
   getListingById,
   getListingContact,
   dismissApprovalNotice,
+  getListingQuota,
   getMyListings,
   searchListings,
   setListingAvailability,
@@ -22,6 +23,12 @@ import {
   searchListingsSchema,
   updateListingSchema,
 } from './listing.validation';
+
+// How many listings the signed-in user may still create this month.
+export const quota = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized();
+  res.status(200).json(await getListingQuota(req.user.sub));
+});
 
 export const generateDraft = asyncHandler(async (req: Request, res: Response) => {
   const { text } = draftRequestSchema.parse(req.body);

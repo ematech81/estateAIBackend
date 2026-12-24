@@ -149,6 +149,7 @@ describe('DELETE /api/users/me', () => {
       price: { amount: 8_000_000, currency: 'NGN', period: 'yearly' },
       location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
       specifications: { bedrooms: 3, bathrooms: 4, amenities: ['BQ', 'swimming pool'] },
+      media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
     };
     const token = await registerAndLogin();
     const me = await request(app).get('/api/users/me').set('Authorization', `Bearer ${token}`);
@@ -183,6 +184,7 @@ describe('User deletion cascade (models/User.ts middleware)', () => {
     price: { amount: 8_000_000, currency: 'NGN', period: 'yearly' },
     location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
     specifications: { bedrooms: 3, bathrooms: 4, amenities: ['BQ', 'swimming pool'] },
+    media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
   };
 
   it('findByIdAndDelete removes the user’s listings and visitor events too', async () => {
@@ -233,6 +235,7 @@ const validListingPayload = {
   price: { amount: 8_000_000, currency: 'NGN', period: 'yearly' },
   location: { country: 'Nigeria', state: 'Lagos', city: 'Lagos', district: 'Lekki Phase 1' },
   specifications: { bedrooms: 3, bathrooms: 4, amenities: ['BQ', 'swimming pool'] },
+  media: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
 };
 
 describe('GET /api/users/agents', () => {
